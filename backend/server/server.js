@@ -55,19 +55,22 @@ app.post("/register", async (req, res) => {
     shipping_address,
     password,
   } = req.body;
+  const normalizedEmail = String(email ?? "").trim().toLowerCase();
+  const normalizedIdentity = String(identity_number ?? "").trim();
 
   try {
-    // בדיקה אם המשתמש כבר קיים על פי מספר זהות
-    const checkUserQuery = "SELECT * FROM customers WHERE identity_number = ?";
-    db.query(checkUserQuery, [identity_number], async (err, results) => {
+    const checkUserQuery = "SELECT identity_number, email FROM customers WHERE identity_number = ? OR LOWER(email) = ?";
+    db.query(checkUserQuery, [normalizedIdentity, normalizedEmail], async (err, results) => {
       if (err) {
         return res.status(500).json({ error: "Database error" });
       }
 
-      authDebug("register:customer-lookup", { identity: maskIdentity(identity_number), email: maskEmail(email), rows: results.length });
-      // המשתמש כבר קיים
-      if (results.length > 0) {
-        return res.status(400).json({ message: "User already exists" });
+      authDebug("register:customer-lookup", { identity: maskIdentity(normalizedIdentity), email: maskEmail(normalizedEmail), rows: results.length });
+      if (results.some((row) => String(row.identity_number) === normalizedIdentity)) {
+        return res.status(409).json({ message: "תעודת הזהות כבר רשומה" });
+      }
+      if (results.some((row) => String(row.email).trim().toLowerCase() === normalizedEmail)) {
+        return res.status(409).json({ message: "המייל כבר רשום" });
       }
 
       // הצפנת הסיסמה
@@ -81,13 +84,16 @@ app.post("/register", async (req, res) => {
         [
           first_name,
           last_name,
-          identity_number,
+          normalizedIdentity,
           address,
           phone,
-          email,
+          normalizedEmail,
           shipping_address,
         ],
         (err, customerResult) => {
+          if (err?.code === "ER_DUP_ENTRY") {
+            return res.status(409).json({ message: "המייל או תעודת הזהות כבר רשומים" });
+          }
           if (err) {
             return res.status(500).json({ error: "Database error" });
           }
@@ -96,7 +102,7 @@ app.post("/register", async (req, res) => {
           const insertUserQuery = `INSERT INTO users (customer_id, identity_number, password_hash) VALUES (?, ?, ?)`;
           db.query(
             insertUserQuery,
-            [customerResult.insertId, identity_number, passwordHash],
+            [customerResult.insertId, normalizedIdentity, passwordHash],
             (err, userResult) => {
               authDebug("register:user-insert", { customer_id: customerResult.insertId, user_id: userResult?.insertId, error: err?.code });
               if (err) {
@@ -115,50 +121,48 @@ app.post("/register", async (req, res) => {
 });
 
 app.post("/login", async (req, res) => {
-  const { identity_number, password } = req.body;
+  const identifier = String(req.body.identifier ?? req.body.identity_number ?? "").trim();
+  const { password } = req.body;
+  const isEmail = identifier.includes("@");
+  const normalizedIdentifier = isEmail ? identifier.toLowerCase() : identifier;
 
   try {
-    // בדיקת המשתמש במסד הנתונים
-    const userQuery = "SELECT * FROM users WHERE identity_number = ?";
-    authDebug("login:request", { identity: maskIdentity(identity_number), identity_length: String(identity_number ?? "").length, has_password: Boolean(password) });
-    db.query(userQuery, [identity_number], async (err, results) => {
+    const userQuery = `
+      SELECT users.user_id, users.customer_id, users.identity_number, users.password_hash,
+             customers.email, customers.first_name, customers.last_name
+      FROM customers
+      JOIN users ON users.customer_id = customers.customer_id
+      WHERE ${isEmail ? "LOWER(customers.email) = ?" : "customers.identity_number = ?"}
+      LIMIT 1`;
+    authDebug("login:request", {
+      identifier_type: isEmail ? "email" : "identity",
+      identifier: isEmail ? maskEmail(normalizedIdentifier) : maskIdentity(normalizedIdentifier),
+      identifier_length: normalizedIdentifier.length,
+      has_password: Boolean(password),
+    });
+    db.query(userQuery, [normalizedIdentifier], async (err, results) => {
       authDebug("login:user-lookup", { rows: results?.length ?? 0, error: err?.code });
       if (err) return res.status(500).json({ error: "שגיאת מסד נתונים" });
       if (results.length === 0) {
-        return res.status(400).json({ message: "תעודת זהות או סיסמה שגויים" });
+        return res.status(400).json({ message: "מייל, תעודת זהות או סיסמה שגויים" });
       }
 
-      const user = results[0]; // בדיקת התאמה של הסיסמה המוצפנת
+      const user = results[0];
       authDebug("login:user-found", { user_id: user.user_id, customer_id: user.customer_id, hash_length: user.password_hash?.length, hash_prefix: user.password_hash?.slice(0, 4) });
-      const isPasswordMatch = await bcrypt.compare(
-        password,
-        user.password_hash
-      );
+      const isPasswordMatch = await bcrypt.compare(password, user.password_hash);
       authDebug("login:bcrypt", { match: isPasswordMatch });
       if (!isPasswordMatch) {
-        return res.status(400).json({ message: "תעודת זהות או סיסמה שגויים" });
+        return res.status(400).json({ message: "מייל, תעודת זהות או סיסמה שגויים" });
       }
 
-      // שאילתת שאיבה של userId מטבלת customers לפי מספר הזהות
-      const customerQuery = "SELECT * FROM customers WHERE identity_number = ?";
-      db.query(customerQuery, [identity_number], (err, customerResults) => {
-        authDebug("login:customer-lookup", { rows: customerResults?.length ?? 0, error: err?.code });
-        if (err) return res.status(500).json({ error: "שגיאת מסד נתונים" });
-        if (customerResults.length === 0) {
-          return res.status(400).json({ message: "הלקוח לא נמצא" });
-        }
-        const customerData = {
-          userId: customerResults[0].customer_id,
-          identity: customerResults[0].identity_number,
-          email: customerResults[0].email,
-          full_name: `${customerResults[0].first_name} ${customerResults[0].last_name}`,
-        };
-
-        // יצירת טוקן
-        const token = jwt.sign(customerData, SECRET_KEY, { expiresIn: "1h" });
-
-        res.status(200).json({ message: "התחברות הצליחה", token });
-      });
+      const customerData = {
+        userId: user.customer_id,
+        identity: user.identity_number,
+        email: user.email,
+        full_name: `${user.first_name} ${user.last_name}`,
+      };
+      const token = jwt.sign(customerData, SECRET_KEY, { expiresIn: "1h" });
+      res.status(200).json({ message: "התחברות הצליחה", token });
     });
   } catch (error) {
     res.status(500).json({ error: "שגיאת שרת" });

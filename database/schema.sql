@@ -48,6 +48,7 @@ CREATE TABLE `users` (
   `customer_id` int DEFAULT NULL,
   PRIMARY KEY (`user_id`),
   UNIQUE KEY `identity_number` (`identity_number`),
+  UNIQUE KEY `uq_users_customer_id` (`customer_id`),
   KEY `fk_customer_id` (`customer_id`),
   CONSTRAINT `fk_customer_id` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`customer_id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

@@ -88,3 +88,5 @@ Never commit real passwords, tokens, or other secrets.
 ### Auth debug logging
 
 Set `AUTH_DEBUG=true` in `backend/server/process.env` to log safe authentication stages (masked identity/email, lookup row counts, bcrypt match result, and update affected rows). Passwords, full password hashes, and reset tokens are never logged. Set it back to `false` when finished.
+
+Regular users can sign in with either their email address or identity number. Email and identity number are unique per account.

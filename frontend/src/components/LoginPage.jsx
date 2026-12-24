@@ -117,7 +117,7 @@ const LoginPage = () => {
 };
 
 const LoginForm = ({ navigate }) => {
-  const [identityNumber, setIdentityNumber] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
@@ -126,7 +126,7 @@ const LoginForm = ({ navigate }) => {
       const response = await fetch(`${apiUrl}/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identity_number: identityNumber, password }),
+        body: JSON.stringify({ identifier, password }),
       });
 
       const data = await response.json();
@@ -149,13 +149,13 @@ const LoginForm = ({ navigate }) => {
   return (
     <Box component="form" mt={2}>
       <TextField
-        label="תעודת זהות"
+        label="מייל או תעודת זהות"
         variant="outlined"
         fullWidth
         margin="normal"
         required
-        value={identityNumber}
-        onChange={(e) => setIdentityNumber(e.target.value)}
+        value={identifier}
+        onChange={(e) => setIdentifier(e.target.value)}
       />
       <TextField
         label="סיסמה"
