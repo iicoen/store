@@ -4,6 +4,7 @@ const router = express.Router();
 const db = require('../config/database');
 
 const jwt = require("jsonwebtoken");
+const bcrypt = require("bcrypt");
 const bodyParser = require("body-parser");
 
 const path = require('path');
@@ -15,18 +16,55 @@ const SECRET_KEY = process.env.SECRET_KEY;
 // const adminTokens = new Set(); // לשמירת הטוקנים של מנהלים מחוברים
 // const pool = require('./db'); // חיבור למסד הנתונים
 
-// כניסת מנהל ויצירת טוקן
-router.post("/login", (req, res) => {
-  // const { username, password } = req.body;
+// כניסת מנהל: משתמש רגיל שהמייל שלו מוגדר כמנהל ב-ADMIN_EMAIL
+router.post("/login", async (req, res) => {
+  const email = req.body?.email?.trim().toLowerCase();
+  const password = req.body?.password;
+  const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
 
-  // בדיקת זהות המנהל (החלף את הלוגיקה הזאת בבדיקת מסד נתונים)
-  // if (username === "admin" && password === "admin123") {
-    const token = jwt.sign({ role: "admin" }, SECRET_KEY, { expiresIn: "1h" });
-    // adminTokens.add(token); // שמירת הטוקן בזיכרון
+  if (!adminEmail || !SECRET_KEY) {
+    return res.status(503).json({ error: "Admin login is not configured" });
+  }
+
+  if (!email || !password) {
+    return res.status(400).json({ error: "Email and password are required" });
+  }
+
+  try {
+    const [rows] = await db.promise().query(
+      `SELECT users.user_id, users.customer_id, users.password_hash, customers.email
+       FROM customers
+       JOIN users ON users.customer_id = customers.customer_id
+       WHERE LOWER(customers.email) = ?
+       LIMIT 1`,
+      [email]
+    );
+
+    const user = rows[0];
+    const isPasswordMatch = user
+      ? await bcrypt.compare(password, user.password_hash)
+      : false;
+
+    if (!user || !isPasswordMatch || email !== adminEmail) {
+      return res.status(401).json({ error: "Invalid credentials" });
+    }
+
+    const token = jwt.sign(
+      {
+        role: "admin",
+        user_id: user.user_id,
+        customer_id: user.customer_id,
+        email: user.email,
+      },
+      SECRET_KEY,
+      { expiresIn: "1h" }
+    );
+
     return res.json({ token });
-  // }
-
-  // return res.status(401).json({ error: "Invalid credentials" });
+  } catch (error) {
+    console.error("Admin login failed:", error);
+    return res.status(500).json({ error: "Admin login failed" });
+  }
 });
 
 
