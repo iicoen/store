@@ -14,8 +14,6 @@ const ForgotPassword = () => {
       );
 
       setMessage(response.data.message);
-      if(response.data.message==="Password reset email sent")
-        {setMessage(`דוא"ל איפוס סיסמה נשלח`);} 
       
     } catch (error) {
       setMessage("שגיאה: לא ניתן לשלוח מייל לאיפוס סיסמה");
