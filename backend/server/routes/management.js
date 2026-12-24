@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 
 const db = require('../config/database');
+const { normalizeEmail } = require('../utils/normalizeEmail');
 
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
@@ -17,9 +18,9 @@ const SECRET_KEY = process.env.SECRET_KEY;
 
 // כניסת מנהל: משתמש רגיל שהמייל שלו מוגדר כמנהל ב-ADMIN_EMAIL
 router.post("/login", async (req, res) => {
-  const email = req.body?.email?.trim().toLowerCase();
+  const email = normalizeEmail(req.body?.email);
   const password = req.body?.password;
-  const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const adminEmail = normalizeEmail(process.env.ADMIN_EMAIL);
 
   if (!adminEmail || !SECRET_KEY) {
     return res.status(503).json({ error: "Admin login is not configured" });
@@ -116,7 +117,7 @@ router.post('/customers', authenticateAdmin , async (req, res) => {
     await db.promise().query(
       `INSERT INTO customers (first_name, last_name, identity_number, address, phone, email, shipping_address) 
       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [first_name, last_name, identity_number, address, phone, email, shipping_address]
+      [first_name, last_name, identity_number, address, phone, normalizeEmail(email), shipping_address]
     );
     res.status(201).json({ message: 'Customer added successfully' });
   } catch (error) {
