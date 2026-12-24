@@ -78,6 +78,9 @@ Backend (`backend/server/process.env`):
 - `EMAIL_USER`
 - `EMAIL_PASS`
 - `ADMIN_EMAIL` — email of the single admin user. Register in the store with this email first, then use the same email and password in the admin login.
+- `FRONTEND_URL` — public frontend URL used in password-reset emails.
+- `CORS_ORIGIN` — allowed frontend origin, or a comma-separated list of origins.
+- `PORT` — backend port. Cloud platforms usually provide this automatically.
 
 Frontend (`frontend/.env`):
 
@@ -96,3 +99,7 @@ Checkout reads cart items and prices from the database, saves the invoice and it
 Optional demo categories and products are in `database/seed.sql`. It contains no customers, users, passwords, or orders and is safe to run more than once.
 
 Password reset links expire after 60 minutes. Requesting a new link invalidates previous reset links for the same email.
+
+## Deployment notes
+
+Deploy the React frontend and Express backend as separate services, or serve the frontend build from a static host. Provision a MySQL database, import `database/schema.sql`, and set the backend environment variables in the hosting platform. Set `REACT_APP_API_URL` to the public backend URL before building the frontend. The database starts empty unless you optionally run `database/seed.sql`; register the admin user with `ADMIN_EMAIL`, then add categories and products from the admin area.
