@@ -4,6 +4,7 @@ const bcrypt = require("bcrypt");
 
 const db = require('../config/database');
 const { authDebug, maskEmail, maskIdentity } = require('../utils/authDebug');
+const { normalizeEmail } = require('../utils/normalizeEmail');
 
 const router = express.Router();
 
@@ -17,14 +18,14 @@ router.post("/:token", async (req, res) => {
     const resetEntry = await db.promise().query("SELECT * FROM passwordresets WHERE token = ?", [token]);
     authDebug("reset:token-lookup", { rows: resetEntry[0].length });
     if (resetEntry[0].length === 0) return res.status(400).json({ message: "Invalid or expired token" });
-    const email = resetEntry[0][0].email;
+    const email = normalizeEmail(resetEntry[0][0].email);
 
 
        // הצפנת הסיסמה
        const saltRounds = 10; // מספר הסבבים בהצפנה
        const hashedPassword = await bcrypt.hash(password, saltRounds);
 
-    const [rows] = await db.promise().query("SELECT identity_number FROM customers WHERE email = ?", [email]);
+    const [rows] = await db.promise().query("SELECT identity_number FROM customers WHERE LOWER(TRIM(email)) = ?", [email]);
     authDebug("reset:customer-lookup", { email: maskEmail(email), rows: rows.length });
     if (rows.length === 0) {
       return res.status(400).json({ message: "No customer found with this email" });
