@@ -42,6 +42,7 @@ app.use("/api/reset-password", require("./routes/resetPassword"));
 const db = require("./config/database");
 
 const { authenticateToken } = require("./middlewares/auth");
+const { authDebug, maskEmail, maskIdentity } = require("./utils/authDebug");
 
 app.post("/register", async (req, res) => {
   const {
@@ -63,6 +64,7 @@ app.post("/register", async (req, res) => {
         return res.status(500).json({ error: "Database error" });
       }
 
+      authDebug("register:customer-lookup", { identity: maskIdentity(identity_number), email: maskEmail(email), rows: results.length });
       // המשתמש כבר קיים
       if (results.length > 0) {
         return res.status(400).json({ message: "User already exists" });
@@ -95,7 +97,8 @@ app.post("/register", async (req, res) => {
           db.query(
             insertUserQuery,
             [customerResult.insertId, identity_number, passwordHash],
-            (err) => {
+            (err, userResult) => {
+              authDebug("register:user-insert", { customer_id: customerResult.insertId, user_id: userResult?.insertId, error: err?.code });
               if (err) {
                 return res.status(500).json({ error: "Database error" });
               }
@@ -117,17 +120,21 @@ app.post("/login", async (req, res) => {
   try {
     // בדיקת המשתמש במסד הנתונים
     const userQuery = "SELECT * FROM users WHERE identity_number = ?";
+    authDebug("login:request", { identity: maskIdentity(identity_number), identity_length: String(identity_number ?? "").length, has_password: Boolean(password) });
     db.query(userQuery, [identity_number], async (err, results) => {
+      authDebug("login:user-lookup", { rows: results?.length ?? 0, error: err?.code });
       if (err) return res.status(500).json({ error: "שגיאת מסד נתונים" });
       if (results.length === 0) {
         return res.status(400).json({ message: "תעודת זהות או סיסמה שגויים" });
       }
 
       const user = results[0]; // בדיקת התאמה של הסיסמה המוצפנת
+      authDebug("login:user-found", { user_id: user.user_id, customer_id: user.customer_id, hash_length: user.password_hash?.length, hash_prefix: user.password_hash?.slice(0, 4) });
       const isPasswordMatch = await bcrypt.compare(
         password,
         user.password_hash
       );
+      authDebug("login:bcrypt", { match: isPasswordMatch });
       if (!isPasswordMatch) {
         return res.status(400).json({ message: "תעודת זהות או סיסמה שגויים" });
       }
@@ -135,6 +142,7 @@ app.post("/login", async (req, res) => {
       // שאילתת שאיבה של userId מטבלת customers לפי מספר הזהות
       const customerQuery = "SELECT * FROM customers WHERE identity_number = ?";
       db.query(customerQuery, [identity_number], (err, customerResults) => {
+        authDebug("login:customer-lookup", { rows: customerResults?.length ?? 0, error: err?.code });
         if (err) return res.status(500).json({ error: "שגיאת מסד נתונים" });
         if (customerResults.length === 0) {
           return res.status(400).json({ message: "הלקוח לא נמצא" });
