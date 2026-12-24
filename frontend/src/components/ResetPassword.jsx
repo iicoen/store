@@ -1,30 +1,59 @@
-import React, { useState } from "react";
-import { useParams } from "react-router-dom";
+import React, { useEffect, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
 import apiUrl from "../config.js";
 
 const ResetPassword = () => {
   const { token } = useParams(); // שליפת הטוקן מהנתיב
+  const navigate = useNavigate();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setMessage] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
+  const redirectTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleResetPassword = async (e) => {
     e.preventDefault();
+
+    if (isSubmitting || isSuccess) {
+      return;
+    }
 
     if (password !== confirmPassword) {
       setMessage("הסיסמאות אינן תואמות");
       return;
     }
 
+    setIsSubmitting(true);
+    setMessage("");
+
     try {
       const response = await axios.post(`${apiUrl}/api/reset-password/${token}`, {
         password,
       });
-if(response.data.message===`Password updated successfully`){setMessage(`הסיסמה עודכנה בהצלחה`)}
-else{setMessage(response.data.message);}
+
+      if (response.data.message === "Password updated successfully") {
+        setIsSuccess(true);
+        setMessage("הסיסמה עודכנה בהצלחה. מעבירים אותך לדף הכניסה...");
+        redirectTimerRef.current = setTimeout(() => {
+          navigate("/login", { replace: true });
+        }, 3000);
+      } else {
+        setMessage(response.data.message);
+        setIsSubmitting(false);
+      }
     } catch (error) {
       setMessage("שגיאה במהלך איפוס הסיסמה");
+      setIsSubmitting(false);
     }
   };
 
@@ -37,6 +66,7 @@ else{setMessage(response.data.message);}
           placeholder="סיסמה חדשה"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
+          disabled={isSubmitting || isSuccess}
           style={{
             padding: "10px",
             fontSize: "16px",
@@ -51,6 +81,7 @@ else{setMessage(response.data.message);}
           placeholder="אשר סיסמה חדשה"
           value={confirmPassword}
           onChange={(e) => setConfirmPassword(e.target.value)}
+          disabled={isSubmitting || isSuccess}
           style={{
             padding: "10px",
             fontSize: "16px",
@@ -62,16 +93,18 @@ else{setMessage(response.data.message);}
         <br />
         <button
           type="submit"
+          disabled={isSubmitting || isSuccess}
           style={{
             padding: "10px 20px",
             backgroundColor: "#007bff",
             color: "white",
             border: "none",
             borderRadius: "5px",
-            cursor: "pointer",
+            cursor: isSubmitting || isSuccess ? "not-allowed" : "pointer",
+            opacity: isSubmitting || isSuccess ? 0.6 : 1,
           }}
         >
-          אפס סיסמה
+          {isSuccess ? "הסיסמה עודכנה" : isSubmitting ? "מאפס סיסמה..." : "אפס סיסמה"}
         </button>
       </form>
       {message && <p style={{ marginTop: "10px", color: "green" }}>{message}</p>}
