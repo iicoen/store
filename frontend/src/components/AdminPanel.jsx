@@ -11,12 +11,14 @@ import axios from "axios";
 
 const AdminPanel = () => {
   const [selectedSection, setSelectedSection] = useState("products");
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
     const verifyToken = async () => {
       const token = localStorage.getItem("adminToken");
       if (!token) {
+        setIsAuthenticated(false);
         navigate("/login");
         return;
       }
@@ -24,29 +26,43 @@ const AdminPanel = () => {
         await axios.get(`${apiUrl}/api/admin/verify`, {
           headers: { Authorization: `Bearer ${token}` },
         });
+        setIsAuthenticated(true);
       } catch (error) {
         console.error("Token verification failed:", error.response?.data);
         localStorage.removeItem("adminToken");
+        setIsAuthenticated(false);
+        navigate("/login");
+      }
+    };
+
+    const handleStorageChange = (event) => {
+      if (event.key === "adminToken" && !event.newValue) {
+        setIsAuthenticated(false);
         navigate("/login");
       }
     };
 
     verifyToken();
+    window.addEventListener("storage", handleStorageChange);
+    return () => window.removeEventListener("storage", handleStorageChange);
   }, [navigate]);
 
   const logoutAdmin = async () => {
     const token = localStorage.getItem("adminToken");
     try {
-      await axios.post(
-        `${apiUrl}/api/admin/logout`,
-        {},
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      localStorage.removeItem("adminToken"); // מחיקת הטוקן מקומית
-      console.log("Logged out successfully");
-      navigate("/login");
+      if (token) {
+        await axios.post(
+          `${apiUrl}/api/admin/logout`,
+          {},
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+      }
     } catch (error) {
       console.error("Logout failed:", error.response?.data);
+    } finally {
+      localStorage.removeItem("adminToken"); // מחיקת הטוקן מקומית
+      setIsAuthenticated(false);
+      navigate("/login");
     }
   };
 
@@ -66,6 +82,10 @@ const AdminPanel = () => {
         return <ProductManagement />;
     }
   };
+
+  if (!isAuthenticated) {
+    return null;
+  }
 
   return (
     <Box
