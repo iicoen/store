@@ -84,3 +84,7 @@ Frontend (`frontend/.env`):
 - `REACT_APP_API_URL`
 
 Never commit real passwords, tokens, or other secrets.
+
+### Auth debug logging
+
+Set `AUTH_DEBUG=true` in `backend/server/process.env` to log safe authentication stages (masked identity/email, lookup row counts, bcrypt match result, and update affected rows). Passwords, full password hashes, and reset tokens are never logged. Set it back to `false` when finished.

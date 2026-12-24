@@ -3,6 +3,7 @@ const nodemailer = require("nodemailer");
 const bcrypt = require("bcrypt");
 
 const db = require('../config/database');
+const { authDebug, maskEmail, maskIdentity } = require('../utils/authDebug');
 
 const router = express.Router();
 
@@ -14,6 +15,7 @@ router.post("/:token", async (req, res) => {
   
   try {
     const resetEntry = await db.promise().query("SELECT * FROM passwordresets WHERE token = ?", [token]);
+    authDebug("reset:token-lookup", { rows: resetEntry[0].length });
     if (resetEntry[0].length === 0) return res.status(400).json({ message: "Invalid or expired token" });
     const email = resetEntry[0][0].email;
 
@@ -23,12 +25,17 @@ router.post("/:token", async (req, res) => {
        const hashedPassword = await bcrypt.hash(password, saltRounds);
 
     const [rows] = await db.promise().query("SELECT identity_number FROM customers WHERE email = ?", [email]);
+    authDebug("reset:customer-lookup", { email: maskEmail(email), rows: rows.length });
     if (rows.length === 0) {
       return res.status(400).json({ message: "No customer found with this email" });
     }
     const identity_number = rows[0].identity_number;  
 
-    await db.promise().query("UPDATE users SET password_hash = ? WHERE identity_number = ?", [hashedPassword, identity_number]);
+    const [updateResult] = await db.promise().query("UPDATE users SET password_hash = ? WHERE identity_number = ?", [hashedPassword, identity_number]);
+    authDebug("reset:user-update", { identity: maskIdentity(identity_number), affectedRows: updateResult.affectedRows, changedRows: updateResult.changedRows });
+    if (updateResult.affectedRows === 0) {
+      return res.status(400).json({ message: "No user found for password reset" });
+    }
 
 
     await db.promise().query("DELETE FROM passwordresets WHERE token = ?", [token]);
