@@ -18,7 +18,7 @@ router.post("/", async (req, res) => {
     if (rows.length === 0) return res.status(404).json({ message: "User not found" });
     const token = crypto.randomBytes(32).toString("hex");
     const resetLink = `http://localhost:3000/reset-password/${token}`;
-    await db.promise().query("INSERT INTO PasswordResets (email, token) VALUES (?, ?)", [email, token]);
+    await db.promise().query("INSERT INTO passwordresets (email, token) VALUES (?, ?)", [email, token]);
   
 
     const transporter = nodemailer.createTransport({
@@ -74,15 +74,15 @@ router.post("/reset-password/:token", async (req, res) => {
   const { password } = req.body;
 
   try {
-    const resetEntry = await db.promise().query("SELECT * FROM PasswordResets WHERE token = ?", [token]);
+    const resetEntry = await db.promise().query("SELECT * FROM passwordresets WHERE token = ?", [token]);
     if (resetEntry.length === 0) return res.status(400).json({ message: "Invalid or expired token" });
 
     const email = resetEntry[0].email;
     const hashedPassword = crypto.createHash("sha256").update(password).digest("hex");
     const identity_number = await db.promise().query("SELECT identity_number FROM customers WHERE email = ?", [email]);
 
-    await db.promise().query("UPDATE Users SET password = ? WHERE email = ?", [hashedPassword, identity_number]);
-    await db.promise().query("DELETE FROM PasswordResets WHERE token = ?", [token]);
+    await db.promise().query("UPDATE users SET password = ? WHERE email = ?", [hashedPassword, identity_number]);
+    await db.promise().query("DELETE FROM passwordresets WHERE token = ?", [token]);
 
     res.json({ message: "Password updated successfully" });
   } catch (error) {

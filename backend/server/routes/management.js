@@ -5,7 +5,6 @@ const db = require('../config/database');
 
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
-const bodyParser = require("body-parser");
 
 const path = require('path');
 const { log } = require("console");
@@ -131,7 +130,7 @@ router.put('/customers/:id', authenticateAdmin, async (req, res) => {
   const { first_name, last_name, identity_number, address, phone, email, shipping_address } = req.body;
   try {
     await db.promise().query(
-      `UPDATE Customers 
+      `UPDATE customers 
       SET first_name = ?, last_name = ?, identity_number = ?, address = ?, phone = ?, email = ?, shipping_address = ? 
       WHERE customer_id = ?`,
       [first_name, last_name, identity_number, address, phone, email, shipping_address, customerId]
@@ -147,7 +146,7 @@ router.delete('/customers/:id', authenticateAdmin, async (req, res) => {
   const customerId = req.params.id;
   
   try {
-    await db.promise().query('DELETE FROM Customers WHERE customer_id = ?', [customerId]);
+    await db.promise().query('DELETE FROM customers WHERE customer_id = ?', [customerId]);
     
     res.json({ message: 'Customer deleted successfully' });
   } catch (error) {
@@ -162,7 +161,7 @@ router.delete('/customers/:id', authenticateAdmin, async (req, res) => {
 
 router.post("/products",authenticateAdmin, (req, res) => {
   const { name, price, description, quantity, category_id} = req.body;
-  const sql = "INSERT INTO Products (product_name, price, description, quantity_in_stock, category_id) VALUES (?, ?, ?, ?,?)";
+  const sql = "INSERT INTO products (product_name, price, description, quantity_in_stock, category_id) VALUES (?, ?, ?, ?,?)";
   db.query(sql, [name, price, description, quantity, category_id], (error, results) => {
       if (error) {
           res.status(500).send(error);
@@ -188,7 +187,7 @@ router.put('/products/:id', authenticateAdmin, async (req, res) => {
 
 router.delete("/products/:id", authenticateAdmin, (req, res) => {
   const productId = req.params.id;
-  db.query("DELETE FROM Products WHERE product_id = ?", [productId], (error) => {
+  db.query("DELETE FROM products WHERE product_id = ?", [productId], (error) => {
       if (error) {
           res.status(500).send(error);
       } else {
@@ -199,10 +198,10 @@ router.delete("/products/:id", authenticateAdmin, (req, res) => {
 
 
 // הוספת קטגוריה חדשה
-router.post('categories', authenticateAdmin, async (req, res) => {
+router.post('/categories', authenticateAdmin, async (req, res) => {
   const { category_name } = req.body;
   try {
-      await db.promise().query('INSERT INTO Categories (category_name) VALUES (?)', [category_name]);
+      await db.promise().query('INSERT INTO categories (category_name) VALUES (?)', [category_name]);
       res.status(201).json({ message: 'קטגוריה נוספה בהצלחה' });
   } catch (error) {
       res.status(500).json({ error: 'שגיאה בהוספת קטגוריה' });
