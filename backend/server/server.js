@@ -5,7 +5,6 @@ const port = 3001;
 const cors = require("cors");
 
 // לצורך פונקצית אימות
-const bodyParser = require("body-parser");
 
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, "process.env") });
@@ -28,7 +27,6 @@ const nodemailer = require("nodemailer");
 app.use(cors());
 app.use(express.json());
 
-app.use(bodyParser.json()); // תמיכה ב-JSON בבקשות
 
 const checkoutRouter = require("./routes/checkout");
 const managementRouter = require("./routes/management");
@@ -179,13 +177,13 @@ app.post("/updateCart", authenticateToken, async (req, res) => {
     const userId = req.user.userId;
     const { product_id, quantity } = req.body;
     // זה יעבוד טוב גם בלי התוספת הזאת כי הדאטה בייס מוגדר עם מפחות נכונים שלא יכול להוסיף לעגלה מוצר שלא קיים במוצרים
-    // if(!(await  db.query(`SELECT EXISTS(SELECT 1 FROM Products WHERE product_id = product_id)`))[0].exists)
+    // if(!(await  db.query(`SELECT EXISTS(SELECT 1 FROM products WHERE product_id = product_id)`))[0].exists)
     if (
       !(
         await db
           .promise()
           .query(
-            "SELECT EXISTS(SELECT 1 FROM Products WHERE product_id = ?) AS `exists`",
+            "SELECT EXISTS(SELECT 1 FROM products WHERE product_id = ?) AS `exists`",
             [product_id]
           )
       )[0][0].exists
@@ -199,7 +197,7 @@ app.post("/updateCart", authenticateToken, async (req, res) => {
         });
     }
 
-    const upsertCartItemQuery = `INSERT INTO CartItems (customer_id, product_id, quantity) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE quantity = quantity + VALUES(quantity), updated_at = CURRENT_TIMESTAMP`;
+    const upsertCartItemQuery = `INSERT INTO cartitems (customer_id, product_id, quantity) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE quantity = quantity + VALUES(quantity), updated_at = CURRENT_TIMESTAMP`;
 
     db.query(
       upsertCartItemQuery,
@@ -224,8 +222,8 @@ app.post("/updateCart", authenticateToken, async (req, res) => {
 app.get("/api/cart", authenticateToken, (req, res) => {
   try {
     const userId = req.user.userId;
-    const getCartItemsQuery = `SELECT p.product_id, p.product_name, p.price, ci.quantity FROM CartItems ci JOIN Products p ON ci.product_id = p.product_id WHERE ci.customer_id = ?`;
-    db.query(getCartItemsQuery, [userId], (error, results) => {
+    const getcartitemsQuery = `SELECT p.product_id, p.product_name, p.price, ci.quantity FROM cartitems ci JOIN products p ON ci.product_id = p.product_id WHERE ci.customer_id = ?`;
+    db.query(getcartitemsQuery, [userId], (error, results) => {
       if (error) {
         console.error("Query Error:", error);
         return res.status(500).json({ valid: false, error: "Database error" });
@@ -241,7 +239,7 @@ app.get("/api/cart", authenticateToken, (req, res) => {
 //שאיבת כל המוצרים לכאורה אין תור בהרשאה
 //אם יש צורך בהרשאה לחשוב אם יש הבדל בין מנהל ללקוח
 app.get("/api/products", (req, res) => {
-  db.query("SELECT * FROM Products", (error, results) => {
+  db.query("SELECT * FROM products", (error, results) => {
     if (error) {
       res.status(500).send(error);
     } else {
@@ -253,7 +251,7 @@ app.get("/api/products", (req, res) => {
 // שליפת כל הקטגוריות
 app.get("/api/categories", async (req, res) => {
   try {
-    const [categories] = await db.promise().query("SELECT * FROM Categories");
+    const [categories] = await db.promise().query("SELECT * FROM categories");
     res.json(categories);
   } catch (error) {
     res.status(500).json({ error: "שגיאה בשליפת קטגוריות" });
@@ -265,7 +263,7 @@ app.put(`/api/updateCartItem`, authenticateToken, (req, res) => {
   try {
     const userId = req.user.userId;
     const { product_id, quantity } = req.body;
-    const query = `UPDATE CartItems SET quantity = ? WHERE customer_id = ? AND product_id = ?`;
+    const query = `UPDATE cartitems SET quantity = ? WHERE customer_id = ? AND product_id = ?`;
     db.query(query, [quantity, userId, product_id], (error, results) => {
       if (error) {
         console.error("Query Error:", error);
@@ -284,7 +282,7 @@ app.delete(`/api/removeCartItem`, authenticateToken, (req, res) => {
   try {
     const userId = req.user.userId;
     const productId = req.query.productId;
-    const query = `DELETE FROM CartItems WHERE customer_id = ? AND product_id = ?`;
+    const query = `DELETE FROM cartitems WHERE customer_id = ? AND product_id = ?`;
 
     db.query(query, [userId, productId], (error, results) => {
       if (error) {
@@ -377,7 +375,7 @@ function sendInvoice(cartItems, email) {
 // מסלול לשליפת החשבוניות של המשתמש
 app.get("/api/invoices", authenticateToken, (req, res) => {
   const userId = req.user.userId; // מזהה המשתמש מהטוקן
-  const query = `SELECT i.invoice_id, i.created_at, i.total_amount, i.payment_status FROM Invoices i WHERE i.customer_id = ? ORDER BY i.created_at DESC`;
+  const query = `SELECT i.invoice_id, i.created_at, i.total_amount, i.payment_status FROM invoices i WHERE i.customer_id = ? ORDER BY i.created_at DESC`;
 
   db.query(query, [userId], (error, invoices) => {
     if (error) {
@@ -393,8 +391,8 @@ app.get("/api/invoice/:invoiceId/items", authenticateToken, (req, res) => {
   const { invoiceId } = req.params;
   const query = `
     SELECT p.product_name, ii.quantity, ii.unit_price
-    FROM InvoiceItems ii
-    JOIN Products p ON ii.product_id = p.product_id
+    FROM invoiceitems ii
+    JOIN products p ON ii.product_id = p.product_id
     WHERE ii.invoice_id = ?
   `;
 
