@@ -11,7 +11,7 @@ A full-stack online store built as a final project with React, Node.js, Express,
 - Checkout flow with payment-details validation
 - Invoice persistence, PDF invoice generation, and invoice delivery by email
 - Previous invoice history and invoice item details
-- Admin area for managing products, customers, orders, categories, and reports
+- Admin area for managing products, customers, orders, categories, and reports, protected by regular user authentication and an `ADMIN_EMAIL` allowlist
 
 Payment processing is not connected to a live payment provider. Card details are validated for format, Israeli ID, and expiry; invoices are saved with a `Pending` payment status.
 
@@ -77,6 +77,7 @@ Backend (`backend/server/process.env`):
 - `SECRET_KEY`
 - `EMAIL_USER`
 - `EMAIL_PASS`
+- `ADMIN_EMAIL` — email of the single admin user. Register in the store with this email first, then use the same email and password in the admin login.
 
 Frontend (`frontend/.env`):
 
