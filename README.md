@@ -1,70 +1,85 @@
-# Getting Started with Create React App
+# Online Store
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+A full-stack online store built as a final project with React, Node.js, Express, and MySQL.
 
-## Available Scripts
+## Features
 
-In the project directory, you can run:
+- Customer registration and login with bcrypt password hashing and JWT authentication
+- Password reset by email
+- Product and category browsing
+- Shopping cart with add, update, remove, and clear operations
+- Checkout flow with payment-details validation
+- Invoice persistence, PDF invoice generation, and invoice delivery by email
+- Previous invoice history and invoice item details
+- Admin area for managing products, customers, orders, categories, and reports
 
-### `npm start`
+Payment processing is not connected to a live payment provider. Card details are validated for format, Israeli ID, and expiry; invoices are saved with a `Pending` payment status.
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+## Tech stack
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+- Frontend: React, React Router, Axios, Material UI, Chakra UI
+- Backend: Node.js, Express, JWT, bcrypt, Nodemailer, PDFKit
+- Database: MySQL
 
-### `npm test`
+## Project structure
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+```text
+frontend/          React application
+backend/server/    Express API
+database/          MySQL schema (structure only, no application data)
+```
 
-### `npm run build`
+## Getting started
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+### 1. Create the database
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+Create a MySQL database, then import the schema:
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+```bash
+mysql -u root -p -e "CREATE DATABASE store;"
+mysql -u root -p store < database/schema.sql
+```
 
-### `npm run eject`
+The schema contains table structure only. It does not include customer, user, order, or invoice data.
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+### 2. Configure the backend
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+Copy `backend/server/.env.example` to `backend/server/process.env` and fill in your local values.
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+```bash
+cd backend/server
+npm install
+npm start
+```
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
+The API runs on `http://localhost:3001` by default.
 
-## Learn More
+### 3. Configure the frontend
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+Copy `frontend/.env.example` to `frontend/.env`.
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+```bash
+cd frontend
+npm install
+npm start
+```
 
-### Code Splitting
+The frontend runs on `http://localhost:3000` by default.
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
+## Environment variables
 
-### Analyzing the Bundle Size
+Backend (`backend/server/process.env`):
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
+- `DB_HOST`
+- `DB_USER`
+- `DB_PASSWORD`
+- `DB_NAME`
+- `SECRET_KEY`
+- `EMAIL_USER`
+- `EMAIL_PASS`
 
-### Making a Progressive Web App
+Frontend (`frontend/.env`):
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
+- `REACT_APP_API_URL`
 
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+Never commit real passwords, tokens, or other secrets.
