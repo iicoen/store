@@ -53,7 +53,7 @@ const deletingCartAfterPurchase = async (userId)=>{
 const saveInvoiceToDatabase = async (customerId, products) => {
   const totalAmount = fanctotalAmount(products);
   try {
-    // 1. הוספת רשומה לטבלת Invoices
+    // 1. הוספת רשומה לטבלת invoices
     const [invoiceResult] = await db.promise().query(
       `INSERT INTO invoices (customer_id, total_amount, payment_status) VALUES (?, ?, 'Pending')`,
       [customerId, totalAmount]
@@ -63,15 +63,15 @@ const saveInvoiceToDatabase = async (customerId, products) => {
     const invoiceId = invoiceResult.insertId; // קבלת ה-invoice_id שנוצר
     // console.log(invoiceId);
 
-    // 2. הוספת פריטים לטבלת InvoiceItems
-    const  invoiceItemsQueries  =  products.map((product) =>
+    // 2. הוספת פריטים לטבלת invoiceitems
+    const  invoiceitemsQueries  =  products.map((product) =>
        db.promise().query(
-        `INSERT INTO invoiceItems (invoice_id, product_id, quantity, unit_price) VALUES (?, ?, ?, ?)`,
+        `INSERT INTO invoiceitems (invoice_id, product_id, quantity, unit_price) VALUES (?, ?, ?, ?)`,
         [invoiceId, product.product_id, product.quantity, product.price]
       )
     );
 
-    await Promise.all(invoiceItemsQueries);
+    await Promise.all(invoiceitemsQueries);
 
     // השלמת הטרנזקציה
     // await connection.commit();
