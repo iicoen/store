@@ -10,26 +10,27 @@ import "../css/LoginPage.css";
 const apiUrl=process.env.REACT_APP_API_URL;
 const LoginPage = () => {
   const [isLogin, setIsLogin] = useState(true);
+  const [showAdminLogin, setShowAdminLogin] = useState(false);
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [adminError, setAdminError] = useState("");
   const navigate = useNavigate();
 
   const toggleForm = () => setIsLogin((prev) => !prev);
 
-
-
-
-
   const loginAdmin = async () => {
-  // const loginAdmin = async (username, password) => {
+    setAdminError("");
     try {
-      // const response = await axios.post(`${apiUrl}/api/admin/login`, { username, password });
-      const response = await axios.post(`${apiUrl}/api/admin/login`);
+      const response = await axios.post(`${apiUrl}/api/admin/login`, {
+        email: adminEmail,
+        password: adminPassword,
+      });
       const token = response.data.token;
-      localStorage.setItem("adminToken", token); // שמירת הטוקן ב-Local Storage
-      // console.log("Logged in successfully:", token);
-      navigate("/adminPanel")
-
+      localStorage.setItem("adminToken", token);
+      navigate("/adminPanel");
     } catch (error) {
-      console.error("Login failed:", error.response?.data);
+      console.error("Admin login failed:", error.response?.data);
+      setAdminError("המייל או הסיסמה אינם נכונים, או שהמשתמש אינו מנהל");
     }
   };
   const forgotPassword=()=>{
@@ -66,9 +67,50 @@ const LoginPage = () => {
         transition={{ type: "spring", stiffness: 50 }}
         className="admin-button-container"
       >
-        <Button variant="contained" color="secondary"  onClick={loginAdmin}>
+        <Button
+          variant="contained"
+          color="secondary"
+          onClick={() => setShowAdminLogin((prev) => !prev)}
+        >
           כניסת מנהלים
         </Button>
+        {showAdminLogin && (
+          <Box mt={2}>
+            <TextField
+              label="מייל מנהל"
+              type="email"
+              variant="outlined"
+              fullWidth
+              margin="normal"
+              required
+              value={adminEmail}
+              onChange={(e) => setAdminEmail(e.target.value)}
+            />
+            <TextField
+              label="סיסמה"
+              type="password"
+              variant="outlined"
+              fullWidth
+              margin="normal"
+              required
+              value={adminPassword}
+              onChange={(e) => setAdminPassword(e.target.value)}
+            />
+            <Button
+              variant="contained"
+              color="secondary"
+              fullWidth
+              onClick={loginAdmin}
+            >
+              התחבר כמנהל
+            </Button>
+            {adminError && (
+              <Typography color="error" mt={2}>
+                {adminError}
+              </Typography>
+            )}
+          </Box>
+        )}
       </motion.div>
     </Box>
   );
