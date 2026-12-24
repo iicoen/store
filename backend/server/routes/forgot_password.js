@@ -38,6 +38,7 @@ router.post("/", async (req, res) => {
     }
 
     const name = `${rows[0].first_name} ${rows[0].last_name}`;
+    await db.promise().query("DELETE FROM passwordresets WHERE LOWER(email) = ?", [email]);
     token = crypto.randomBytes(32).toString("hex");
     const resetLink = `${process.env.FRONTEND_URL || "http://localhost:3000"}/reset-password/${token}`;
     const [insertResult] = await db.promise().query(
@@ -60,7 +61,7 @@ router.post("/", async (req, res) => {
         <p style="font-size: 16px; color: #555;">שלום ${name},</p>
         <p style="font-size: 16px; color: #555;">לחץ על הקישור הבא כדי לאפס את הסיסמה שלך:</p>
         <a href="${resetLink}" style="display: inline-block; background-color: #007BFF; color: #fff; text-decoration: none; padding: 10px 20px; border-radius: 5px; font-size: 16px;">אפס סיסמה</a>
-        <p style="font-size: 14px; color: #aaa; margin-top: 20px;">אם לא ביקשת לאפס את הסיסמה שלך, התעלם ממייל זה.</p>
+        <p style="font-size: 14px; color: #aaa; margin-top: 20px;">הקישור תקף ל־60 דקות. אם לא ביקשת לאפס את הסיסמה שלך, התעלם ממייל זה.</p>
       </div>`,
     });
 

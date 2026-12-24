@@ -94,3 +94,5 @@ Regular users can sign in with either their email address or identity number. Em
 Checkout reads cart items and prices from the database, saves the invoice and items in a transaction, decrements stock, and clears the cart before responding. If invoice PDF/email delivery fails after the order is saved, the response includes `emailSent: false` and a warning code. Set `INVOICE_FONT_PATH` if the Hebrew invoice font is not in `backend/server/fonts/`.
 
 Optional demo categories and products are in `database/seed.sql`. It contains no customers, users, passwords, or orders and is safe to run more than once.
+
+Password reset links expire after 60 minutes. Requesting a new link invalidates previous reset links for the same email.

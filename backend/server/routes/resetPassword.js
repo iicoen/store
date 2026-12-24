@@ -15,7 +15,10 @@ router.post("/:token", async (req, res) => {
   const { password } = req.body;
   
   try {
-    const resetEntry = await db.promise().query("SELECT * FROM passwordresets WHERE token = ?", [token]);
+    const resetEntry = await db.promise().query(
+      "SELECT * FROM passwordresets WHERE token = ? AND created_at >= (NOW() - INTERVAL 60 MINUTE)",
+      [token]
+    );
     authDebug("reset:token-lookup", { rows: resetEntry[0].length });
     if (resetEntry[0].length === 0) return res.status(400).json({ message: "Invalid or expired token" });
     const email = normalizeEmail(resetEntry[0][0].email);
@@ -39,7 +42,7 @@ router.post("/:token", async (req, res) => {
     }
 
 
-    await db.promise().query("DELETE FROM passwordresets WHERE token = ?", [token]);
+    await db.promise().query("DELETE FROM passwordresets WHERE LOWER(email) = ?", [email]);
 
     res.json({ message: "Password updated successfully" });
   } catch (error) {
