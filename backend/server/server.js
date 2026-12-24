@@ -1,7 +1,7 @@
 const express = require("express");
 const mysql = require("mysql2");
 const app = express();
-const port = 3001;
+const port = process.env.PORT || 3001;
 const cors = require("cors");
 
 // לצורך פונקצית אימות
@@ -20,7 +20,9 @@ const { log } = require("console");
 
 
 // מאשר לכל הדומיינים
-app.use(cors());
+app.use(cors({
+  origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",").map((origin) => origin.trim()) : true,
+}));
 app.use(express.json());
 
 
