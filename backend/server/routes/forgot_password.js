@@ -3,6 +3,7 @@ const nodemailer = require("nodemailer");
 const crypto = require("crypto");
 
 const db = require('../config/database');
+const { authDebug, maskEmail } = require('../utils/authDebug');
 
 const router = express.Router();
 
@@ -11,14 +12,16 @@ router.post("/", async (req, res) => {
   
   try {
     const [rows] = await db.promise().query("SELECT * FROM customers WHERE email = ?", [email]);
+    authDebug("forgot:customer-lookup", { email: maskEmail(email), rows: rows.length });
+    if (rows.length === 0) return res.status(404).json({ message: "User not found" });
     const name = `${rows[0].first_name} ${rows[0].last_name}`;
     // console.log(rows);
     // console.log(name);
-    
-    if (rows.length === 0) return res.status(404).json({ message: "User not found" });
+
     const token = crypto.randomBytes(32).toString("hex");
     const resetLink = `http://localhost:3000/reset-password/${token}`;
-    await db.promise().query("INSERT INTO passwordresets (email, token) VALUES (?, ?)", [email, token]);
+    const [insertResult] = await db.promise().query("INSERT INTO passwordresets (email, token) VALUES (?, ?)", [email, token]);
+    authDebug("forgot:token-insert", { affectedRows: insertResult.affectedRows, insertId: insertResult.insertId });
   
 
     const transporter = nodemailer.createTransport({
@@ -56,6 +59,7 @@ router.post("/", async (req, res) => {
 
 
 
+    authDebug("forgot:email-sent", { email: maskEmail(email) });
     res.json({ message: "Password reset email sent" });
   } catch (error) {
     console.error(error);
