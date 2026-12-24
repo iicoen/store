@@ -90,3 +90,5 @@ Never commit real passwords, tokens, or other secrets.
 Set `AUTH_DEBUG=true` in `backend/server/process.env` to log safe authentication stages (masked identity/email, lookup row counts, bcrypt match result, and update affected rows). Passwords, full password hashes, and reset tokens are never logged. Set it back to `false` when finished.
 
 Regular users can sign in with either their email address or identity number. Email and identity number are unique per account.
+
+Checkout reads cart items and prices from the database, saves the invoice and items in a transaction, decrements stock, and clears the cart before responding. If invoice PDF/email delivery fails after the order is saved, the response includes `emailSent: false` and a warning code. Set `INVOICE_FONT_PATH` if the Hebrew invoice font is not in `backend/server/fonts/`.

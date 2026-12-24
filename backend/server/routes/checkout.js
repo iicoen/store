@@ -1,265 +1,188 @@
 const express = require("express");
 const router = express.Router();
-const paypal = require("@paypal/checkout-server-sdk");
+const fs = require("fs");
+const path = require("path");
 const nodemailer = require("nodemailer");
+const PDFDocument = require("pdfkit");
+const moment = require("moment");
 const { authenticateToken } = require("../middlewares/auth");
 const { isValidIsraeliId } = require("../middlewares/isValidIsraeliId");
+const db = require("../config/database");
 
-
-const db = require('../config/database');
-
-const mysql = require('mysql2/promise');
-
-
-router.post("/checkout", authenticateToken, async (req, res) => {
-  const { cartItems, paymentMethod } = req.body;
-
-const customerId = req.user.userId;
-
-// קריאה לפונקציה ליצירת חשבונית ושליחתה למייל
-generateInvoice(cartItems, req.user.email).catch(console.error);
-
-
-//קריאה לפונקציה הכנסה לטבלאות חשבונות ישנים
-  saveInvoiceToDatabase(customerId, cartItems)
-///קריאה לפונקציה מחיקה מטבלת עגלת קניות
-deletingCartAfterPurchase(customerId);
-
-
-
-//קריאה לפונקציה  מחיקה מהמלאי אולי בתוך הקודם
-
-res.json({ success: true, message: "הזמנה בוצעה בהצלחה!" });
-
-});
-
-
-//פונקציה הכנסה לטבלאות חשבונות ישנים
-const deletingCartAfterPurchase = async (userId)=>{
-
-  // const userId = req.user.userId; 
-
-  try {
-    await db.promise().query('DELETE FROM cartitems WHERE customer_id = ?', [userId]);
-    // res.status(200).json({ message: 'Cart cleared successfully' });
-  } catch (err) {
-    console.error('Error clearing cart:', err);
-    // res.status(500).json({ message: 'Failed to clear cart' });
-  }
-};
-
-
-// פונקציה להוספת חשבונית והפריטים שלה
-const saveInvoiceToDatabase = async (customerId, products) => {
-  const totalAmount = fanctotalAmount(products);
-  try {
-    // 1. הוספת רשומה לטבלת invoices
-    const [invoiceResult] = await db.promise().query(
-      `INSERT INTO invoices (customer_id, total_amount, payment_status) VALUES (?, ?, 'Pending')`,
-      [customerId, totalAmount]
-    );
-  // console.log(invoiceResult);
-
-    const invoiceId = invoiceResult.insertId; // קבלת ה-invoice_id שנוצר
-    // console.log(invoiceId);
-
-    // 2. הוספת פריטים לטבלת invoiceitems
-    const  invoiceitemsQueries  =  products.map((product) =>
-       db.promise().query(
-        `INSERT INTO invoiceitems (invoice_id, product_id, quantity, unit_price) VALUES (?, ?, ?, ?)`,
-        [invoiceId, product.product_id, product.quantity, product.price]
-      )
-    );
-
-    await Promise.all(invoiceitemsQueries);
-
-    // השלמת הטרנזקציה
-    // await connection.commit();
-
-    // console.log(`Invoice #${invoiceId} and its items saved successfully.`);
-    return invoiceId;
-  } catch (error) {
-    // ביטול הטרנזקציה במקרה של שגיאה
-    // await connection.rollback();
-    // console.error("Error saving invoice:", error.message);
-    // throw error;
-  } finally {
-    // await connection.end();
-  }
-};
-
-
-//פונקציה לסדר להפוך את המילים לא ממש הצליח
-const fixRTL = (text) => {
-  return text.split(" ").reverse().join(" ");
-};
-
-
-const generateInvoice = async (products, customerEmail) => {
-  const fs = require("fs");
-  const pdf = require("pdfkit");
-  const moment = require("moment");
-
-  // גופן עברי
-  // const hebrewFontPath = "../fonts/OpenSansHebrew-Regular.ttf"; 
-  const hebrewFontPath = "./fonts/Rubik-Italic-VariableFont_wght.ttf";
-
-  // יצירת מספר סידורי לחשבונית
-  const invoiceNumber = Date.now();
-
-  // חישוב סיכום כולל
-  const totalAmount = products.reduce(
-    (sum, product) => sum + product.price * product.quantity,
-    0
-  );
-
-  // יצירת תאריך ושעה נוכחיים
-  const invoiceDate = moment().format("YYYY-MM-DD HH:mm:ss");
-
-  // יצירת חשבונית PDF
-  const doc = new pdf();
-  const invoicePath = `חשבונית_${invoiceNumber}.pdf`;
-  const writeStream = fs.createWriteStream(invoicePath);
-  doc.pipe(writeStream);
-
-  // שימוש בגופן עברי
-  doc.registerFont("hebrew", hebrewFontPath);
-
-  // כותרת החשבונית
-  doc.font("hebrew").fontSize(20).text("חשבונית מס", { align: "center" });
-  doc.moveDown();
-
-  // פרטי החשבונית
-  doc
-    .font("hebrew")
-    .fontSize(12)
-    .text(`מספר חשבונית: ${invoiceNumber}`, { align: "right" });
-  doc.text(`תאריך: ${invoiceDate}`, { align: "right" });
-  doc.moveDown();
-
-  // טבלת מוצרים
-  doc.fontSize(14).text("מוצרים", { align: "center", underline: true });
-  doc.moveDown();
-
-
-  
-  products.forEach((product, index) => {
-    const line = `${index + 1}. ${product.product_name} - ${product.price} ש"ח x ${product.quantity} = ${product.price * product.quantity} ש"ח`;
-    const fixedLine = fixRTL(line); // הפיכת סדר המילים בלבד
-    doc.text(fixedLine, { align: "right" });
-  });
-
-  const totalLine = `סך הכל לתשלום: ${totalAmount} ש"ח`;
-  const fixedTotalLine = fixRTL(totalLine);
-  doc.font("hebrew").fontSize(16).text(fixedTotalLine, { align: "right" });
-  
-
-
-  doc.end();
-
-  // המתנה לסיום כתיבת ה-PDF
-  await new Promise((resolve) => writeStream.on("finish", resolve));
-
-  // שליחת החשבונית במייל
-  const transporter = nodemailer.createTransport({
-    service: "gmail",
-    auth: {
-      user: process.env.EMAIL_USER,
-      pass: process.env.EMAIL_PASS,
-    },
-  });
-
-  const mailOptions = {
-    from: process.env.EMAIL_USER,
-    to: customerEmail,
-    subject: `חשבונית מס #${invoiceNumber}`,
-    html: `
-      <div style="font-family: Arial, sans-serif; text-align: right; direction: rtl;">
-        <h1>חשבונית מס</h1>
-        <p>שלום,</p>
-        <p>מצורפת חשבונית מס עבור הרכישה שלך.</p>
-        <p><strong>מספר חשבונית:</strong> ${invoiceNumber}</p>
-        <p><strong>תאריך:</strong> ${invoiceDate}</p>
-        <p>סך הכל לתשלום: <strong>${totalAmount} ש"ח</strong></p>
-        <p>תודה על הקנייה! נשמח לראותך שוב באתרנו.</p>
-        <a href="http://localhost:3000" style="display: inline-block; margin-top: 10px; padding: 10px 15px; background-color: #4CAF50; color: white; text-decoration: none; border-radius: 5px;">לחץ כאן לקנייה נוספת</a>
-      </div>
-    `,
-    attachments: [
-      {
-        filename: `חשבונית_${invoiceNumber}.pdf`,
-        path: invoicePath,
-      },
-    ],
-  };
-
-  await transporter.sendMail(mailOptions);
-
-
-  // console.log(`חשבונית נשלחה ל-${customerEmail}`);
-
-  // מחיקת קובץ החשבונית לאחר שליחה
-  fs.unlinkSync(invoicePath);
-
-};
-
-
-
-
-
-
-// // דוגמה לקריאה לפונקציה
-// const customerId = 1; // מזהה לקוח
-// const products = [
-//   { product_id: 101, quantity: 2, price: 50 },
-//   { product_id: 102, quantity: 1, price: 30 },
-// ];
-// const totalAmount = products.reduce((sum, product) => sum + product.quantity * product.price, 0);
-
-// saveInvoiceToDatabase(customerId, products, totalAmount)
-//   .then((invoiceId) => console.log(`Invoice ID: ${invoiceId} created successfully.`))
-//   .catch((err) => console.error("Error:", err));
-
-
-  // פונקצייה לחישוב סיכום כולל
-
-const fanctotalAmount = (products)=>{
-  const totalAmount = products.reduce(
-    (sum, product) => sum + product.price * product.quantity,
-    0
-  );
-  return totalAmount;
-
+function resolveInvoiceFontPath() {
+  const candidates = [
+    process.env.INVOICE_FONT_PATH,
+    path.join(__dirname, "../fonts/Rubik-Italic-VariableFont_wght.ttf"),
+    path.join(process.cwd(), "fonts/Rubik-Italic-VariableFont_wght.ttf"),
+    path.join(process.cwd(), "backend/server/fonts/Rubik-Italic-VariableFont_wght.ttf"),
+  ].filter(Boolean);
+  return candidates.find((candidate) => fs.existsSync(candidate)) || null;
 }
 
-
-
-
-
-router.post('/validatePayment', (req, res) => {
-  const { creditCardNumber, expiryDate, cardOwnerId } = req.body;
-    if (!isValidIsraeliId(cardOwnerId)) {
-      return res.status(400).json({ success: false, message: "תעודת הזהות אינה תקינה" });
+async function createInvoicePdf({ invoiceId, items, totalAmount }) {
+  const fontPath = resolveInvoiceFontPath();
+  if (!fontPath) {
+    const error = new Error("Invoice font not found");
+    error.code = "INVOICE_FONT_NOT_FOUND";
+    throw error;
   }
 
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument();
+    const chunks = [];
+    doc.on("data", (chunk) => chunks.push(chunk));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
 
-  // בדיקת תקינות מספר כרטיס אשראי
+    doc.registerFont("hebrew", fontPath);
+    doc.font("hebrew").fontSize(20).text("חשבונית מס", { align: "center" });
+    doc.moveDown();
+    doc.fontSize(12).text(`מספר חשבונית: ${invoiceId}`, { align: "right" });
+    doc.text(`תאריך: ${moment().format("YYYY-MM-DD HH:mm:ss")}`, { align: "right" });
+    doc.moveDown();
+    doc.fontSize(14).text("מוצרים", { align: "center", underline: true });
+    doc.moveDown();
+
+    items.forEach((item, index) => {
+      const line = `${index + 1}. ${item.product_name} - ${item.price} ש"ח x ${item.quantity} = ${item.price * item.quantity} ש"ח`;
+      doc.fontSize(12).text(line.split(" ").reverse().join(" "), { align: "right" });
+    });
+
+    doc.moveDown();
+    doc.fontSize(16).text(`סך הכל לתשלום: ${totalAmount} ש"ח`.split(" ").reverse().join(" "), { align: "right" });
+    doc.end();
+  });
+}
+
+async function sendInvoiceEmail({ invoiceId, items, totalAmount, customerEmail }) {
+  if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+    const error = new Error("Email is not configured");
+    error.code = "EMAIL_NOT_CONFIGURED";
+    throw error;
+  }
+
+  const pdfBuffer = await createInvoicePdf({ invoiceId, items, totalAmount });
+  const transporter = nodemailer.createTransport({
+    service: "gmail",
+    auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
+  });
+
+  await transporter.sendMail({
+    from: process.env.EMAIL_USER,
+    to: customerEmail,
+    subject: `חשבונית מס #${invoiceId}`,
+    html: `<div dir="rtl" style="font-family: Arial, sans-serif; text-align: right;">
+      <h1>חשבונית מס</h1>
+      <p>שלום,</p>
+      <p>מצורפת חשבונית מס עבור הרכישה שלך.</p>
+      <p><strong>מספר חשבונית:</strong> ${invoiceId}</p>
+      <p>סך הכל לתשלום: <strong>${totalAmount} ש"ח</strong></p>
+      <p>תודה על הקנייה!</p>
+    </div>`,
+    attachments: [{ filename: `invoice_${invoiceId}.pdf`, content: pdfBuffer }],
+  });
+}
+
+router.post("/checkout", authenticateToken, async (req, res) => {
+  const customerId = req.user.userId;
+  const connection = db.promise();
+  let transactionStarted = false;
+
+  try {
+    await connection.beginTransaction();
+    transactionStarted = true;
+
+    const [items] = await connection.query(
+      `SELECT cartitems.product_id, cartitems.quantity, products.product_name, products.price, products.quantity_in_stock
+       FROM cartitems
+       JOIN products ON products.product_id = cartitems.product_id
+       WHERE cartitems.customer_id = ?
+       FOR UPDATE`,
+      [customerId]
+    );
+
+    if (items.length === 0) {
+      await connection.rollback();
+      return res.status(400).json({ success: false, message: "העגלה ריקה" });
+    }
+
+    const outOfStock = items.find((item) => item.quantity > item.quantity_in_stock);
+    if (outOfStock) {
+      await connection.rollback();
+      return res.status(409).json({
+        success: false,
+        message: `אין מספיק מלאי עבור ${outOfStock.product_name}`,
+      });
+    }
+
+    const totalAmount = items.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0);
+    const [invoiceResult] = await connection.query(
+      "INSERT INTO invoices (customer_id, total_amount, payment_status) VALUES (?, ?, 'Pending')",
+      [customerId, totalAmount]
+    );
+    const invoiceId = invoiceResult.insertId;
+
+    for (const item of items) {
+      await connection.query(
+        "INSERT INTO invoiceitems (invoice_id, product_id, quantity, unit_price) VALUES (?, ?, ?, ?)",
+        [invoiceId, item.product_id, item.quantity, item.price]
+      );
+      const [stockResult] = await connection.query(
+        "UPDATE products SET quantity_in_stock = quantity_in_stock - ? WHERE product_id = ? AND quantity_in_stock >= ?",
+        [item.quantity, item.product_id, item.quantity]
+      );
+      if (stockResult.affectedRows !== 1) {
+        throw new Error(`Stock update failed for product ${item.product_id}`);
+      }
+    }
+
+    await connection.query("DELETE FROM cartitems WHERE customer_id = ?", [customerId]);
+    await connection.commit();
+    transactionStarted = false;
+
+    let emailSent = true;
+    let emailWarning = null;
+    try {
+      await sendInvoiceEmail({ invoiceId, items, totalAmount, customerEmail: req.user.email });
+    } catch (emailError) {
+      emailSent = false;
+      emailWarning = emailError.code || "INVOICE_EMAIL_FAILED";
+      console.error("Invoice email failed:", emailError);
+    }
+
+    return res.json({
+      success: true,
+      invoiceId,
+      emailSent,
+      ...(emailWarning ? { warning: emailWarning } : {}),
+      message: emailSent
+        ? "הזמנה בוצעה בהצלחה!"
+        : "ההזמנה נשמרה, אך שליחת חשבונית במייל נכשלה",
+    });
+  } catch (error) {
+    if (transactionStarted) {
+      try { await connection.rollback(); } catch (_) {}
+    }
+    console.error("Checkout failed:", error);
+    return res.status(500).json({ success: false, message: "ההזמנה נכשלה ולא נשמרה" });
+  }
+});
+
+router.post("/validatePayment", (req, res) => {
+  const { creditCardNumber, expiryDate, cardOwnerId } = req.body;
+  if (!isValidIsraeliId(cardOwnerId)) {
+    return res.status(400).json({ success: false, message: "תעודת הזהות אינה תקינה" });
+  }
   const isValidCreditCard = /^[0-9]{16}$/.test(creditCardNumber);
-  // בדיקת תקינות מספר זהות ישראלי
-  const isValidId = /^[0-9]{9}$/.test(cardOwnerId); 
-  // בדיקת תוקף שלא עבר
-  const [month, year] = expiryDate.split('/').map(Number);
+  const isValidId = /^[0-9]{9}$/.test(cardOwnerId);
+  const [month, year] = String(expiryDate || "").split("/").map(Number);
   const currentYear = new Date().getFullYear() % 100;
   const currentMonth = new Date().getMonth() + 1;
   const isValidExpiry = year > currentYear || (year === currentYear && month >= currentMonth);
-
-  if (!isValidCreditCard || !isValidId || !isValidExpiry|| month>12) {
-      return res.status(400).json({ success: false, message: "פרטי התשלום אינם תקינים" });
+  if (!isValidCreditCard || !isValidId || !isValidExpiry || month > 12) {
+    return res.status(400).json({ success: false, message: "פרטי התשלום אינם תקינים" });
   }
-
-  res.status(200).json({ success: true, message: "פרטי התשלום תקינים" });
+  return res.status(200).json({ success: true, message: "פרטי התשלום תקינים" });
 });
-
-
 
 module.exports = router;
