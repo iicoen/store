@@ -7,11 +7,13 @@ const PDFDocument = require("pdfkit");
 const moment = require("moment");
 const { authenticateToken } = require("../middlewares/auth");
 const { isValidIsraeliId } = require("../middlewares/isValidIsraeliId");
+const { writeHebrew } = require("../utils/hebrewPdf");
 const db = require("../config/database");
 
 function resolveInvoiceFontPath() {
   const candidates = [
     process.env.INVOICE_FONT_PATH,
+    path.join(__dirname, "../assets/fonts/Rubik-Regular.ttf"),
     path.join(__dirname, "../fonts/Rubik-Italic-VariableFont_wght.ttf"),
     path.join(process.cwd(), "fonts/Rubik-Italic-VariableFont_wght.ttf"),
     path.join(process.cwd(), "backend/server/fonts/Rubik-Italic-VariableFont_wght.ttf"),
@@ -35,21 +37,27 @@ async function createInvoicePdf({ invoiceId, items, totalAmount }) {
     doc.on("error", reject);
 
     doc.registerFont("hebrew", fontPath);
-    doc.font("hebrew").fontSize(20).text("חשבונית מס", { align: "center" });
+    doc.font("hebrew").fontSize(20);
+    writeHebrew(doc, "חשבונית מס", { align: "center" });
     doc.moveDown();
-    doc.fontSize(12).text(`מספר חשבונית: ${invoiceId}`, { align: "right" });
-    doc.text(`תאריך: ${moment().format("YYYY-MM-DD HH:mm:ss")}`, { align: "right" });
+    doc.fontSize(12);
+    writeHebrew(doc, `מספר חשבונית: ${invoiceId}`);
+    writeHebrew(doc, `תאריך: ${moment().format("DD/MM/YYYY HH:mm")}`);
     doc.moveDown();
-    doc.fontSize(14).text("מוצרים", { align: "center", underline: true });
+    doc.fontSize(14);
+    writeHebrew(doc, "מוצרים", { align: "center" });
     doc.moveDown();
 
+    doc.fontSize(12);
     items.forEach((item, index) => {
-      const line = `${index + 1}. ${item.product_name} - ${item.price} ש"ח x ${item.quantity} = ${item.price * item.quantity} ש"ח`;
-      doc.fontSize(12).text(line.split(" ").reverse().join(" "), { align: "right" });
+      const price = Number(item.price);
+      const lineTotal = (price * item.quantity).toFixed(2);
+      writeHebrew(doc, `${index + 1}. ${item.product_name} - ${item.quantity} יחידות, ${price.toFixed(2)} ש"ח ליחידה, סה"כ ${lineTotal} ש"ח`);
     });
 
     doc.moveDown();
-    doc.fontSize(16).text(`סך הכל לתשלום: ${totalAmount} ש"ח`.split(" ").reverse().join(" "), { align: "right" });
+    doc.fontSize(16);
+    writeHebrew(doc, `סך הכל לתשלום: ${Number(totalAmount).toFixed(2)} ש"ח`);
     doc.end();
   });
 }
@@ -76,7 +84,7 @@ async function sendInvoiceEmail({ invoiceId, items, totalAmount, customerEmail }
       <p>שלום,</p>
       <p>מצורפת חשבונית מס עבור הרכישה שלך.</p>
       <p><strong>מספר חשבונית:</strong> ${invoiceId}</p>
-      <p>סך הכל לתשלום: <strong>${totalAmount} ש"ח</strong></p>
+      <p>סך הכל לתשלום: <strong>${Number(totalAmount).toFixed(2)} ש"ח</strong></p>
       <p>תודה על הקנייה!</p>
     </div>`,
     attachments: [{ filename: `invoice_${invoiceId}.pdf`, content: pdfBuffer }],
@@ -202,3 +210,4 @@ router.post("/validatePayment", (req, res) => {
 });
 
 module.exports = router;
+module.exports.createInvoicePdf = createInvoicePdf;
