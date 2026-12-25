@@ -114,3 +114,27 @@
     transform: translateY(-3px);
     background-color: #c4e3eb;
 }
+
+
+/* הטקסט נשאר קריא כשהרקע הופך לירוק */
+.invoice-container .invoice-button:hover {
+    color: #ffffff;
+}
+
+/* בטלפון פרטי החשבונית מופיעים מעל הרשימה, ולא לצידה */
+@media (max-width: 768px) {
+    .invoice-container {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 15px;
+    }
+
+    .invoice-details-container {
+        order: -1;
+        margin-top: 0;
+    }
+
+    .invoice-item {
+        margin-left: 0;
+    }
+}
