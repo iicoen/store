@@ -34,3 +34,9 @@
             cursor: not-allowed;
         }
         
+        .payment-note {
+            padding: 10px;
+            text-align: center;
+            background-color: #fff3cd;
+            border-radius: 5px;
+        }

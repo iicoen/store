@@ -192,18 +192,20 @@ router.post("/checkout", authenticateToken, async (req, res) => {
   });
 });
 
-router.post("/validatePayment", (req, res) => {
-  const { creditCardNumber, expiryDate, cardOwnerId } = req.body;
-  if (!isValidIsraeliId(cardOwnerId)) {
+// בדיקת פורמט בלבד. זה תשלום הדגמה: הכרטיס לא נשמר ולא מחויב
+router.post("/validatePayment", authenticateToken, (req, res) => {
+  const creditCardNumber = String(req.body.creditCardNumber ?? "");
+  const cardOwnerId = String(req.body.cardOwnerId ?? "");
+  const expiry = /^(0[1-9]|1[0-2])\/(\d{2})$/.exec(String(req.body.expiryDate ?? ""));
+
+  if (!/^[0-9]{9}$/.test(cardOwnerId) || !isValidIsraeliId(cardOwnerId)) {
     return res.status(400).json({ success: false, message: "תעודת הזהות אינה תקינה" });
   }
-  const isValidCreditCard = /^[0-9]{16}$/.test(creditCardNumber);
-  const isValidId = /^[0-9]{9}$/.test(cardOwnerId);
-  const [month, year] = String(expiryDate || "").split("/").map(Number);
-  const currentYear = new Date().getFullYear() % 100;
-  const currentMonth = new Date().getMonth() + 1;
-  const isValidExpiry = year > currentYear || (year === currentYear && month >= currentMonth);
-  if (!isValidCreditCard || !isValidId || !isValidExpiry || month > 12) {
+
+  const now = new Date();
+  const currentMonths = (now.getFullYear() % 100) * 12 + now.getMonth() + 1;
+  const isValidExpiry = expiry !== null && Number(expiry[2]) * 12 + Number(expiry[1]) >= currentMonths;
+  if (!/^[0-9]{16}$/.test(creditCardNumber) || !isValidExpiry) {
     return res.status(400).json({ success: false, message: "פרטי התשלום אינם תקינים" });
   }
   return res.status(200).json({ success: true, message: "פרטי התשלום תקינים" });
