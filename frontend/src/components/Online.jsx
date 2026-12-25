@@ -154,10 +154,15 @@ const Online = () => {
 
   const handleResponseError = async (err) => {
     let code;
+    let available;
     if (err instanceof Response) {
-      code = (await err.json().catch(() => ({}))).code;
+      ({ code, available } = await err.json().catch(() => ({})));
     } else {
       console.error("Unexpected error:", err);
+    }
+    if (code === "INSUFFICIENT_STOCK") {
+      showMessage(available > 0 ? `במלאי יש ${available} יחידות בלבד.` : "המוצר אזל מהמלאי.");
+      return;
     }
     showMessage(errorMessages[code] || "שגיאה בלתי צפויה.");
   };

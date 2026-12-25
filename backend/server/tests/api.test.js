@@ -62,6 +62,8 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
   await t.test("הרשמה כפולה נדחית", async () => {
     assert.equal((await register("a@example.com", "999999998")).status, 409);
     assert.equal((await register("z@example.com", "111111118")).status, 409);
+    assert.equal((await register("z@example.com", "111111111")).status, 400);
+    assert.equal((await register("z@example.com", "3")).status, 400);
   });
 
   let productId;
@@ -85,6 +87,16 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     }
   });
 
+  await t.test("אי אפשר להכניס לסל יותר ממה שיש במלאי", async () => {
+    const add = (quantity) => call("POST", "/updateCart", { token: a, body: { product_id: productId, quantity } });
+    assert.equal((await add(51)).body.available, 50);
+    assert.equal((await add(30)).status, 200);
+    assert.equal((await add(21)).status, 409);
+    assert.equal((await call("PUT", "/api/updateCartItem", { token: a, body: { product_id: productId, quantity: 51 } })).status, 409);
+    assert.equal((await call("POST", "/updateCart", { token: a, body: { product_id: 999999, quantity: 1 } })).status, 404);
+    await call("DELETE", "/api/clearCart", { token: a });
+  });
+
   let invoiceId;
   await t.test("הזמנה: סכום, מלאי וריקון הסל", async () => {
     await call("POST", "/updateCart", { token: a, body: { product_id: productId, quantity: 3 } });
@@ -105,7 +117,11 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
   });
 
   await t.test("הזמנות במקביל לא מפריעות זו לזו", async () => {
-    await call("POST", "/updateCart", { token: b, body: { product_id: productId, quantity: 9999 } });
+    // כמות שגדולה מהמלאי נכנסת ישירות למסד, כמו כשהמלאי יורד אחרי שהמוצר כבר בסל
+    await db.promise().query(
+      "INSERT INTO cartitems (customer_id, product_id, quantity) SELECT customer_id, ?, 9999 FROM customers WHERE email = 'b@example.com'",
+      [productId]
+    );
     for (let i = 0; i < 10; i++) {
       await call("POST", "/updateCart", { token: a, body: { product_id: productId, quantity: 1 } });
       const [ok, fail] = await Promise.all([

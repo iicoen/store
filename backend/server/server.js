@@ -40,6 +40,7 @@ app.use("/api/reset-password", require("./routes/resetPassword"));
 const db = require("./config/database");
 
 const { authenticateToken } = require("./middlewares/auth");
+const { isValidIsraeliId } = require("./middlewares/isValidIsraeliId");
 const { authDebug, maskEmail, maskIdentity } = require("./utils/authDebug");
 const { normalizeEmail, sanitizeEmailInput } = require("./utils/normalizeEmail");
 const { MIN_PASSWORD_LENGTH, isNonEmptyString, isValidNewPassword, parseQuantity } = require("./utils/validation");
@@ -64,6 +65,9 @@ app.post("/register", async (req, res) => {
   }
   if (!sanitizedEmail.valid) {
     return res.status(400).json({ message: "כתובת המייל אינה תקינה" });
+  }
+  if (!/^\d{9}$/.test(normalizedIdentity) || !isValidIsraeliId(normalizedIdentity)) {
+    return res.status(400).json({ message: "תעודת הזהות אינה תקינה. יש להזין 9 ספרות" });
   }
   if (!isValidNewPassword(password)) {
     return res.status(400).json({ message: `הסיסמה חייבת להכיל לפחות ${MIN_PASSWORD_LENGTH} תווים` });
@@ -183,52 +187,43 @@ app.post("/verify-token", authenticateToken, async (req, res) => {
   }
 });
 
+// תשובה אחידה כשמבקשים יותר ממה שיש במלאי
+const insufficientStock = (res, available) =>
+  res.status(409).json({ valid: false, error: "Insufficient stock", code: "INSUFFICIENT_STOCK", available });
+
+// הוספת מוצר לעגלה. אם הוא כבר בעגלה, הכמות מצטברת
 app.post("/updateCart", authenticateToken, async (req, res) => {
+  const userId = req.user.userId;
+  const { product_id } = req.body;
+  const quantity = parseQuantity(req.body.quantity);
+  if (quantity === null) {
+    return res.status(400).json({ valid: false, error: "Invalid quantity", code: "INVALID_QUANTITY" });
+  }
+
   try {
-    const userId = req.user.userId;
-    const { product_id } = req.body;
-    const quantity = parseQuantity(req.body.quantity);
-    if (quantity === null) {
-      return res.status(400).json({ valid: false, error: "Invalid quantity", code: "INVALID_QUANTITY" });
-    }
-    // זה יעבוד טוב גם בלי התוספת הזאת כי הדאטה בייס מוגדר עם מפחות נכונים שלא יכול להוסיף לעגלה מוצר שלא קיים במוצרים
-    if (
-      !(
-        await db
-          .promise()
-          .query(
-            "SELECT EXISTS(SELECT 1 FROM products WHERE product_id = ?) AS `exists`",
-            [product_id]
-          )
-      )[0][0].exists
-    ) {
-      return res
-        .status(500)
-        .json({
-          valid: false,
-          error: "The product is no longer in stock.",
-          code: "OUT_OF_STOCK",
-        });
-    }
-
-    const upsertCartItemQuery = `INSERT INTO cartitems (customer_id, product_id, quantity) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE quantity = quantity + VALUES(quantity), updated_at = CURRENT_TIMESTAMP`;
-
-    db.query(
-      upsertCartItemQuery,
-      [userId, product_id, quantity],
-      (error, results) => {
-        if (error) {
-          console.error("Query Error:", error);
-          return res
-            .status(500)
-            .json({ valid: false, error: "Database error" });
-        }
-        res.status(200).json({ valid: true });
-      }
+    const [[product]] = await db.promise().query(
+      `SELECT p.quantity_in_stock, COALESCE(ci.quantity, 0) AS in_cart
+       FROM products p
+       LEFT JOIN cartitems ci ON ci.product_id = p.product_id AND ci.customer_id = ?
+       WHERE p.product_id = ?`,
+      [userId, product_id]
     );
-  } catch (queryError) {
-    console.error("Query Error:", queryError);
-    res.status(500).json({ valid: false, error: "Internal server error" });
+    if (!product) {
+      return res.status(404).json({ valid: false, error: "Product not found", code: "OUT_OF_STOCK" });
+    }
+    if (product.in_cart + quantity > product.quantity_in_stock) {
+      return insufficientStock(res, product.quantity_in_stock);
+    }
+
+    await db.promise().query(
+      `INSERT INTO cartitems (customer_id, product_id, quantity) VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE quantity = quantity + VALUES(quantity), updated_at = CURRENT_TIMESTAMP`,
+      [userId, product_id, quantity]
+    );
+    return res.status(200).json({ valid: true });
+  } catch (error) {
+    console.error("Query Error:", error);
+    return res.status(500).json({ valid: false, error: "Database error" });
   }
 });
 
@@ -274,25 +269,30 @@ app.get("/api/categories", async (req, res) => {
 });
 
 // עדכון כמות בתוך העגלה
-app.put(`/api/updateCartItem`, authenticateToken, (req, res) => {
+app.put(`/api/updateCartItem`, authenticateToken, async (req, res) => {
+  const { product_id } = req.body;
+  const quantity = parseQuantity(req.body.quantity);
+  if (quantity === null) {
+    return res.status(400).json({ valid: false, error: "Invalid quantity", code: "INVALID_QUANTITY" });
+  }
+
   try {
-    const userId = req.user.userId;
-    const { product_id } = req.body;
-    const quantity = parseQuantity(req.body.quantity);
-    if (quantity === null) {
-      return res.status(400).json({ valid: false, error: "Invalid quantity", code: "INVALID_QUANTITY" });
+    const [[product]] = await db.promise().query("SELECT quantity_in_stock FROM products WHERE product_id = ?", [product_id]);
+    if (!product) {
+      return res.status(404).json({ valid: false, error: "Product not found", code: "OUT_OF_STOCK" });
     }
-    const query = `UPDATE cartitems SET quantity = ? WHERE customer_id = ? AND product_id = ?`;
-    db.query(query, [quantity, userId, product_id], (error, results) => {
-      if (error) {
-        console.error("Query Error:", error);
-        return res.status(500).json({ valid: false, error: "Database error" });
-      }
-      res.status(200).json({ valid: true });
-    });
-  } catch (queryError) {
-    console.error("Query Error:", queryError);
-    res.status(500).json({ valid: false, error: "Internal server error" });
+    if (quantity > product.quantity_in_stock) {
+      return insufficientStock(res, product.quantity_in_stock);
+    }
+    await db.promise().query("UPDATE cartitems SET quantity = ? WHERE customer_id = ? AND product_id = ?", [
+      quantity,
+      req.user.userId,
+      product_id,
+    ]);
+    return res.status(200).json({ valid: true });
+  } catch (error) {
+    console.error("Query Error:", error);
+    return res.status(500).json({ valid: false, error: "Database error" });
   }
 });
 
