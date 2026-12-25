@@ -1,5 +1,4 @@
 const express = require("express");
-const mysql = require("mysql2");
 const app = express();
 const port = process.env.PORT || 3001;
 const cors = require("cors");
@@ -9,16 +8,10 @@ const { createAuthLimiter } = require("./middlewares/rateLimit");
 
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, "process.env") });
-// require('dotenv').config();
 
 const jwt = require("jsonwebtoken");
 const SECRET_KEY = process.env.SECRET_KEY;
-// const bcrypt = require("bcryptjs");
 const bcrypt = require("bcrypt");
-const { log } = require("console");
-
-// require('dotenv').config();
-
 
 // מאשר לכל הדומיינים
 app.use(cors({
@@ -32,7 +25,6 @@ if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PRO
 app.use(["/login", "/api/admin/login"], createAuthLimiter());
 app.use("/register", createAuthLimiter());
 app.use(["/api/forgot-password", "/api/reset-password"], createAuthLimiter());
-
 
 const checkoutRouter = require("./routes/checkout");
 const managementRouter = require("./routes/management");
@@ -200,7 +192,6 @@ app.post("/updateCart", authenticateToken, async (req, res) => {
       return res.status(400).json({ valid: false, error: "Invalid quantity", code: "INVALID_QUANTITY" });
     }
     // זה יעבוד טוב גם בלי התוספת הזאת כי הדאטה בייס מוגדר עם מפחות נכונים שלא יכול להוסיף לעגלה מוצר שלא קיים במוצרים
-    // if(!(await  db.query(`SELECT EXISTS(SELECT 1 FROM products WHERE product_id = product_id)`))[0].exists)
     if (
       !(
         await db
@@ -376,92 +367,6 @@ app.delete("/api/clearCart", authenticateToken, async (req, res) => {
     res.status(500).json({ message: "Failed to clear cart" });
   }
 });
-
-// // מפתח סודי לחתימה
-//כמובן לגזור לפרוסס ENV ולהחליף סיסמה אם משתשמשים בזה
-// const ACCESS_TOKEN_SECRET = "yourAccessTokenSecret";
-// const REFRESH_TOKEN_SECRET = "yourRefreshTokenSecret";
-
-// // זמן תוקף
-// const ACCESS_TOKEN_EXPIRATION = "15m"; // 15 דקות
-// const REFRESH_TOKEN_EXPIRATION = "7d"; // 7 ימים
-
-// // פונקציה ליצירת Access Token
-// const generateAccessToken = (user) => {
-//   return jwt.sign({ id: user.id, username: user.username }, ACCESS_TOKEN_SECRET, {
-//     expiresIn: ACCESS_TOKEN_EXPIRATION,
-//   });
-// };
-
-// // פונקציה ליצירת Refresh Token
-// const generateRefreshToken = (user) => {
-//   return jwt.sign({ id: user.id, username: user.username }, REFRESH_TOKEN_SECRET, {
-//     expiresIn: REFRESH_TOKEN_EXPIRATION,
-//   });
-// };
-
-// const refreshTokens = new Map(); // מפה לשמירת Refresh Tokens
-
-// app.post("/api/login", (req, res) => {
-//   const { username, password } = req.body;
-
-//   // דוגמה לבדיקה מול בסיס הנתונים
-//   const user = findUserInDatabase(username, password);
-//   if (!user) {
-//     return res.status(401).json({ message: "Invalid credentials" });
-//   }
-
-//   // יצירת הטוקנים
-//   const accessToken = generateAccessToken(user);
-//   const refreshToken = generateRefreshToken(user);
-
-//   // שמירת Refresh Token במפה (או בבסיס נתונים)
-//   refreshTokens.set(user.id, refreshToken);
-
-//   // שליחת טוקנים ללקוח
-//   res.json({
-//     accessToken,
-//     refreshToken, // אפשר גם לשלוח את זה כ-Cookie מאובטח
-//   });
-// });
-
-// app.post("/api/refresh-token", (req, res) => {
-//   const refreshToken = req.body.refreshToken;
-
-//   if (!refreshToken) {
-//     return res.status(401).json({ message: "Refresh Token is required" });
-//   }
-
-//   // בדיקה אם ה-Refresh Token חוקי ושמור אצלנו
-//   jwt.verify(refreshToken, REFRESH_TOKEN_SECRET, (err, payload) => {
-//     if (err || !refreshTokens.get(payload.id)) {
-//       return res.status(403).json({ message: "Invalid Refresh Token" });
-//     }
-
-//     // יצירת Access Token חדש
-//     const user = { id: payload.id, username: payload.username };
-//     const newAccessToken = generateAccessToken(user);
-
-//     res.json({ newAccessToken });
-//   });
-// });
-
-// const authenticateAccessToken = (req, res, next) => {
-//   const token = req.headers["authorization"]?.split(" ")[1];
-
-//   if (!token) {
-//     return res.status(401).json({ message: "Access Token is required" });
-//   }
-
-//   jwt.verify(token, ACCESS_TOKEN_SECRET, (err, payload) => {
-//     if (err) {
-//       return res.status(403).json({ message: "Invalid or expired Access Token" });
-//     }
-
-//     req.user = payload; // לשימוש במידע המשתמש
-//     next();
-//   });
-// };
 
 // בקשה משובשת (למשל JSON לא תקין) מחזירה שגיאה מסודרת בלי פרטים פנימיים
 app.use((error, req, res, next) => {

@@ -13,9 +13,6 @@ require('dotenv').config({ path: path.join(__dirname, '../process.env') });
 
 const SECRET_KEY = process.env.SECRET_KEY;
 
-// const adminTokens = new Set(); // לשמירת הטוקנים של מנהלים מחוברים
-// const pool = require('./db'); // חיבור למסד הנתונים
-
 // כניסת מנהל: משתמש רגיל שהמייל שלו מוגדר כמנהל ב-ADMIN_EMAIL
 router.post("/login", async (req, res) => {
   const email = normalizeEmail(req.body?.email);
@@ -67,8 +64,6 @@ router.post("/login", async (req, res) => {
   }
 });
 
-
-
 const authenticateAdmin = (req, res, next) => {
   const token = req.headers.authorization?.split(" ")[1];
   if (!token) {
@@ -87,18 +82,10 @@ const authenticateAdmin = (req, res, next) => {
   }
 };
 
-
-
-// מחיקת טוקן של מנהל
+// יציאת מנהל. הטוקן נמחק בדפדפן, והשרת לא שומר רשימת טוקנים
 router.post("/logout", (req, res) => {
-  const token = req.headers.authorization?.split(" ")[1];
-  if (token) {
-    // adminTokens.delete(token);
-  }
   res.json({ message: "Logged out successfully" });
 });
-
-
 
 // שגיאות מסד נרשמות בשרת. למנהל חוזרת הודעה ברורה בלי פרטים פנימיים
 function sendDbError(res, error, message, inUseMessage) {
@@ -189,7 +176,6 @@ router.delete('/customers/:id', authenticateAdmin, async (req, res) => {
   }
 });
 
-
 //מוצרים
 
 // בודק את פרטי המוצר ומחזיר ערכים מוכנים לשמירה, או הודעת שגיאה
@@ -259,7 +245,6 @@ router.delete("/products/:id", authenticateAdmin, async (req, res) => {
   }
 });
 
-
 // הוספת קטגוריה חדשה
 router.post('/categories', authenticateAdmin, async (req, res) => {
   const category_name = String(req.body.category_name ?? "").trim();
@@ -272,8 +257,6 @@ router.post('/categories', authenticateAdmin, async (req, res) => {
       sendDbError(res, error, "שגיאה בהוספת קטגוריה");
   }
 });
-
-
 
 // הזמנות
 
@@ -381,21 +364,7 @@ router.get('/reports', authenticateAdmin, async (req, res) => {
 
 // פונקציית אימות טוקן
 router.get('/verify', authenticateAdmin, (req, res) => {
-  // const authHeader = req.headers['authorization'];
-  // const token = authHeader && authHeader.split(' ')[1]; // קבלת הטוקן מהכותרת
-
-  // if (!token) {
-  //   return res.status(401).json({ message: 'Token is missing' });
-  // }
-
-  // try {
-  //   const decoded = jwt.verify(token, SECRET_KEY); // אימות הטוקן
-    res.status(200).json({ message: 'Token is valid', admin: req.decoded }); // תגובה למקרה שהטוקן תקין
-  // } catch (error) {
-  //   console.error('Token verification failed:', error.message);
-  //   res.status(403).json({ message: 'Invalid token' }); // שגיאה אם הטוקן לא תקין
-  // }
-
+  res.status(200).json({ message: 'Token is valid', admin: req.decoded });
 });
 
 module.exports = router;

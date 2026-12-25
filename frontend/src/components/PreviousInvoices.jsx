@@ -79,11 +79,6 @@ const PreviousInvoices = () => {
 הזמנות קודמות
 </Typography>
 
-        {/* <Typography variant="h5" gutterBottom className="invoice-header"
-                  sx={{ direction: "rtl", textAlign: "center" }}
-        >
-        הזמנות קודמות
-      </Typography> */}
     {error && <Typography color="error" align="center">{error}</Typography>}
     <div className="invoice-container">
 
@@ -98,7 +93,6 @@ const PreviousInvoices = () => {
               <ListItemText
                 primary={`חשבונית #${invoice.invoice_id} - ₪${invoice.total_amount}`}
                
-                // secondary={`תאריך: ${new Date(invoice.created_at).toLocaleDateString()} | סטטוס: ${invoice.payment_status}`}
                 secondary={`תאריך: ${new Date(invoice.created_at).toLocaleString("he-IL")} `}
    
                   

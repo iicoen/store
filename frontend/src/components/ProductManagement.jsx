@@ -153,7 +153,6 @@ const ProductManagement = () => {
         {filteredProducts.map((product) => (
           <Grid item xs={12} sm={6} md={4} key={product.product_id}>
             <Card>
-              {/* <Card style={{ width: "200px", height: "150px" }}> */}
               <CardContent>
                 <Typography variant="h6">{product.product_name}</Typography>
                 <Typography>מחיר: {product.price} ₪</Typography>
@@ -228,22 +227,6 @@ const ProductManagement = () => {
               />
             </Grid>
             <Grid item xs={12}>
-              {/* <TextField
-                select
-                fullWidth
-                label="קטגוריה"
-                value={newProduct.category_id}
-                onChange={(e) =>
-                  setNewProduct({ ...newProduct, category_id: e.target.value })
-                }
-              >
-                <option value="">בחר קטגוריה</option>
-                {categories.map((category) => (
-                  <option key={category.category_id} value={category.category_id}>
-                    {category.category_name}
-                  </option>
-                ))}
-              </TextField> */}
 
               <Autocomplete
                 options={categories}
@@ -352,22 +335,6 @@ const ProductManagement = () => {
 
 
 
-              {/* <Button
-                variant="contained"
-                color="primary"
-                onClick={saveProduct}
-                style={{ marginTop: "20px" }}
-              >
-                שמור
-              </Button>
-              <Button
-                variant="contained"
-                color="secondary"
-                onClick={() => deleteProduct(editProduct.product_id)}
-                style={{ marginTop: "10px", marginLeft: "10px" }}
-              >
-                מחק
-              </Button> */}
 
               <Grid
                 container

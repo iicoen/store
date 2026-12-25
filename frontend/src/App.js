@@ -19,7 +19,6 @@ function App() {
         <Route path="/adminPanel" element={<AdminPanel />} />
         <Route path="/orderPage" element={<OrderPage />} />
         <Route path="/forgotPassword" element={<ForgotPassword />} />
-        {/* <Route path="/reset-password" element={<ResetPassword />} /> */}
         <Route path="/reset-password/:token" element={<ResetPassword />} />
         <Route path="/previousInvoices" element={<PreviousInvoices />} />
 
