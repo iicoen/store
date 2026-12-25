@@ -1,0 +1,58 @@
+name: Tests
+
+on:
+  push:
+    branches: [master, fix/bugs, improvements]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only-password
+          MYSQL_DATABASE: store_test
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci-only-password"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_USER: root
+      DB_PASSWORD: ci-only-password
+      TEST_DB_NAME: store_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Import the schema
+        run: |
+          mysql -h 127.0.0.1 -uroot -p"$DB_PASSWORD" store_test < database/schema.sql
+          mysql -h 127.0.0.1 -uroot -p"$DB_PASSWORD" store_test < database/seed.sql
+      - run: npm ci
+        working-directory: backend/server
+      - run: npm test
+        working-directory: backend/server
+
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: frontend
+      - run: npm test -- --watchAll=false
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+        env:
+          CI: "false"
+          REACT_APP_API_URL: http://localhost:3001
