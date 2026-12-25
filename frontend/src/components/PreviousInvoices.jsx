@@ -2,70 +2,56 @@ import React, { useEffect, useState } from "react";
 import { Button, Typography, List, ListItem, ListItemText, Divider } from "@mui/material";
 import apiUrl from "../config.js";
 import "../css/PreviousInvoices.css";
-import { useNavigate } from "react-router-dom";
 import useTokenExpirationWatcher from "../hooks/useTokenExpirationWatcher";
 
 const PreviousInvoices = () => {
   const [invoices, setInvoices] = useState([]);
   const [selectedInvoiceItems, setSelectedInvoiceItems] = useState([]);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState(null);
+  const [error, setError] = useState("");
   const token = localStorage.getItem("token");
-  const navigate = useNavigate();
 
   // קריאה ל-Hook
   useTokenExpirationWatcher(); 
   
 
-  const isTokenExpired = (token) => {
-    if (!token) return true; // אין טוקן
-    const payload = JSON.parse(atob(token.split(".")[1]));
-    return payload.exp * 1000 < Date.now(); // בדיקת פקיעה
-  };
-  
-  const handleTokenExpiration = () => {
-    if (isTokenExpired(token)) {
-      navigate("/login");
-      return true;} return false;
-  };
-  
-
   // טעינת החשבוניות
   const fetchInvoices = async () => {
-    if (handleTokenExpiration()) return;
     try {
       const response = await fetch(`${apiUrl}/api/invoices`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
       setInvoices(data.invoices);
+      setError("");
     } catch (error) {
       console.error("Error fetching invoices:", error);
+      setError("שגיאה בטעינת ההזמנות");
     }
   };
 
   // טעינת פרטי חשבונית
   const fetchInvoiceItems = async (invoiceId) => {
-    if (handleTokenExpiration()) return;
     try {
         
       const response = await fetch(`${apiUrl}/api/invoice/${invoiceId}/items`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
       setSelectedInvoiceItems(data.items);
+      setError("");
       setSelectedInvoiceId(invoiceId);
     } catch (error) {
       console.error("Error fetching invoice items:", error);
+      setError("שגיאה בטעינת פרטי החשבונית");
     }
   };
 
   useEffect(() => {
     fetchInvoices();
   }, []);
-
-    useEffect(() => {
-  if (handleTokenExpiration()) return;
-    },[navigate]);
 
 
 
@@ -98,6 +84,7 @@ const PreviousInvoices = () => {
         >
         הזמנות קודמות
       </Typography> */}
+    {error && <Typography color="error" align="center">{error}</Typography>}
     <div className="invoice-container">
 
       <List className="invoice-list"
@@ -112,7 +99,7 @@ const PreviousInvoices = () => {
                 primary={`חשבונית #${invoice.invoice_id} - ₪${invoice.total_amount}`}
                
                 // secondary={`תאריך: ${new Date(invoice.created_at).toLocaleDateString()} | סטטוס: ${invoice.payment_status}`}
-                secondary={`תאריך: ${new Date(invoice.created_at).toLocaleString()} `}
+                secondary={`תאריך: ${new Date(invoice.created_at).toLocaleString("he-IL")} `}
    
                   
 

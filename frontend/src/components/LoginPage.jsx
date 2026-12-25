@@ -18,7 +18,8 @@ const LoginPage = () => {
 
   const toggleForm = () => setIsLogin((prev) => !prev);
 
-  const loginAdmin = async () => {
+  const loginAdmin = async (e) => {
+    e.preventDefault();
     setAdminError("");
     try {
       const response = await axios.post(`${apiUrl}/api/admin/login`, {
@@ -30,7 +31,11 @@ const LoginPage = () => {
       navigate("/adminPanel");
     } catch (error) {
       console.error("Admin login failed:", error.response?.data);
-      setAdminError("המייל או הסיסמה אינם נכונים, או שהמשתמש אינו מנהל");
+      setAdminError(
+        error.response?.status === 401 || error.response?.status === 400
+          ? "המייל או הסיסמה אינם נכונים, או שהמשתמש אינו מנהל"
+          : error.response?.data?.message || "שגיאה בהתחברות. נסה שוב."
+      );
     }
   };
   const forgotPassword=()=>{
@@ -75,7 +80,7 @@ const LoginPage = () => {
           כניסת מנהלים
         </Button>
         {showAdminLogin && (
-          <Box mt={2}>
+          <Box mt={2} component="form" onSubmit={loginAdmin} noValidate>
             <TextField
               label="מייל מנהל"
               type="email"
@@ -100,7 +105,7 @@ const LoginPage = () => {
               variant="contained"
               color="secondary"
               fullWidth
-              onClick={loginAdmin}
+              type="submit"
             >
               התחבר כמנהל
             </Button>
@@ -121,7 +126,8 @@ const LoginForm = ({ navigate }) => {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
-  const handleLogin = async () => {
+  const handleLogin = async (e) => {
+    e.preventDefault();
     try {
       const response = await fetch(`${apiUrl}/login`, {
         method: "POST",
@@ -147,7 +153,7 @@ const LoginForm = ({ navigate }) => {
   };
 
   return (
-    <Box component="form" mt={2}>
+    <Box component="form" mt={2} onSubmit={handleLogin} noValidate>
       <TextField
         label="מייל או תעודת זהות"
         variant="outlined"
@@ -167,7 +173,7 @@ const LoginForm = ({ navigate }) => {
         value={password}
         onChange={(e) => setPassword(e.target.value)}
       />
-      <Button variant="contained" color="primary" fullWidth onClick={handleLogin}>
+      <Button variant="contained" color="primary" fullWidth type="submit">
         התחבר
       </Button>
       {error && (
@@ -193,12 +199,12 @@ const RegisterForm = ({ setIsLogin }) => {
   });
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] = useState("info");
-  const navigate = useNavigate();
 
   const handleChange = (e) =>
     setFormData((prevData) => ({ ...prevData, [e.target.name]: e.target.value }));
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (e) => {
+    e.preventDefault();
     if (!validateForm()) return;
 
     try {
@@ -223,7 +229,7 @@ const RegisterForm = ({ setIsLogin }) => {
   };
 
   const validateForm = () => {
-    if (!formData.first_name || !formData.last_name || !formData.identity_number || !formData.password || !formData.confirm_password) {
+    if (!formData.first_name || !formData.last_name || !formData.identity_number || !formData.email || !formData.password || !formData.confirm_password) {
       setMessageType("error");
       setMessage("לא מילאת את כל שדות החובה");
       return false;
@@ -237,9 +243,9 @@ const RegisterForm = ({ setIsLogin }) => {
   };
 
   const handleErrorResponse = (response, data) => {
-    if (response.status === 400 && data.message === "User already exists") {
+    if (response.status === 409) {
       setMessageType("warning");
-      setMessage("המשתמש כבר קיים.");
+      setMessage(data.message);
     } else {
       setMessageType("error");
       setMessage(data.message || "אירעה שגיאה ברישום");
@@ -247,18 +253,18 @@ const RegisterForm = ({ setIsLogin }) => {
   };
 
   return (
-    <Box component="form" mt={2}>
+    <Box component="form" mt={2} onSubmit={handleSubmit} noValidate>
       <TextField label="שם פרטי" name="first_name" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
       <TextField label="שם משפחה" name="last_name" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
       <TextField label="מספר זהות" name="identity_number" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
       <TextField label="כתובת מגורים" name="address" variant="outlined" fullWidth margin="normal" onChange={handleChange} />
       <TextField label="טלפון" name="phone" variant="outlined" fullWidth margin="normal" onChange={handleChange} />
-      <TextField label="אימייל" name="email" type="email" variant="outlined" fullWidth margin="normal" onChange={handleChange} />
+      <TextField label="אימייל" name="email" type="email" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
       <TextField label="כתובת למשלוח מוצרים" name="shipping_address" variant="outlined" fullWidth margin="normal" onChange={handleChange} />
       <TextField label="בחר סיסמה" name="password" type="password" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
       <TextField label="אמת סיסמה" name="confirm_password" type="password" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
 
-      <Button variant="contained" color="primary" fullWidth onClick={handleSubmit}>
+      <Button variant="contained" color="primary" fullWidth type="submit">
         הירשם
       </Button>
 

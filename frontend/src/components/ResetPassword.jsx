@@ -114,7 +114,7 @@ const ResetPassword = () => {
           {isSuccess ? "הסיסמה עודכנה" : isSubmitting ? "מאפס סיסמה..." : "אפס סיסמה"}
         </button>
       </form>
-      {message && <p style={{ marginTop: "10px", color: "green" }}>{message}</p>}
+      {message && <p style={{ marginTop: "10px", color: isSuccess ? "green" : "red" }}>{message}</p>}
     </div>
   );
 };
