@@ -13,7 +13,7 @@ A full-stack online store built as a final project with React, Node.js, Express,
 - Previous invoice history and invoice item details
 - Admin area for managing products, customers, orders, categories, and reports, protected by regular user authentication and an `ADMIN_EMAIL` allowlist
 
-Payment processing is not connected to a live payment provider. Card details are validated for format, Israeli ID, and expiry; invoices are saved with a `Pending` payment status. An inactive PayPal starting point for a future version is preserved in `backend/server/payments/paypal.skeleton.js`; it is not imported by the server or checkout route.
+Payment is a demo: no charge is made and card details are not stored. Card details are only checked for format, Israeli ID, and expiry. Orders are saved as `Pending`, and the admin can mark them as paid or cancel them. Canceling returns the items to stock. An inactive PayPal starting point for a future version is preserved in `backend/server/payments/paypal.skeleton.js`; it is not imported by the server or checkout route.
 
 ## Tech stack
 
@@ -74,6 +74,7 @@ Backend (`backend/server/process.env`):
 - `DB_USER`
 - `DB_PASSWORD`
 - `DB_NAME`
+- `DB_CONNECTION_LIMIT` — maximum simultaneous database connections (default 10).
 - `SECRET_KEY`
 - `EMAIL_USER`
 - `EMAIL_PASS`
@@ -81,6 +82,8 @@ Backend (`backend/server/process.env`):
 - `FRONTEND_URL` — public frontend URL used in password-reset emails.
 - `CORS_ORIGIN` — allowed frontend origin, or a comma-separated list of origins.
 - `PORT` — backend port. Cloud platforms usually provide this automatically.
+- `TRUST_PROXY` — set to `1` when the backend runs behind one cloud proxy, so login limits count each visitor separately.
+- `AUTH_RATE_LIMIT` — failed login, registration, or password-reset requests allowed per address every 15 minutes (default 20).
 
 Frontend (`frontend/.env`):
 
@@ -94,11 +97,27 @@ Set `AUTH_DEBUG=true` in `backend/server/process.env` to log safe authentication
 
 Regular users can sign in with either their email address or identity number. Email and identity number are unique per account.
 
-Checkout reads cart items and prices from the database, saves the invoice and items in a transaction, decrements stock, and clears the cart before responding. If invoice PDF/email delivery fails after the order is saved, the response includes `emailSent: false` and a warning code. Set `INVOICE_FONT_PATH` if the Hebrew invoice font is not in `backend/server/fonts/`.
+Checkout reads cart items and prices from the database, saves the invoice and items in a transaction, decrements stock, and clears the cart before responding. If invoice PDF/email delivery fails after the order is saved, the response includes `emailSent: false` and a warning code. The Hebrew invoice font (Rubik, SIL Open Font License) is included in `backend/server/assets/fonts/`; set `INVOICE_FONT_PATH` to use a different one.
 
 Optional demo categories and products are in `database/seed.sql`. It contains no customers, users, passwords, or orders and is safe to run more than once.
 
 Password reset links expire after 60 minutes. Requesting a new link invalidates previous reset links for the same email.
+
+## Tests
+
+```bash
+cd backend/server
+npm test
+```
+
+The API tests need a separate, empty MySQL database whose name ends with `_test`, with `database/schema.sql` imported. **They delete all data in that database.** They are skipped unless `TEST_DB_NAME` is set:
+
+```bash
+TEST_DB_NAME=store_test npm test                      # macOS / Linux
+$env:TEST_DB_NAME="store_test"; npm test              # Windows PowerShell
+```
+
+Frontend: `cd frontend && npm test`.
 
 ## Deployment notes
 

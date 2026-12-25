@@ -1,6 +1,9 @@
 -- Optional demo data. Safe to run more than once.
 -- No customers, users, passwords, or orders are inserted.
 
+-- Keeps Hebrew readable when importing from a Windows terminal.
+SET NAMES utf8mb4;
+
 INSERT INTO categories (category_name) VALUES
   ('מוצרי חשמל'),
   ('לבית'),
