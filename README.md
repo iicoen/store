@@ -13,7 +13,7 @@ A full-stack online store built as a final project with React, Node.js, Express,
 - Previous invoice history and invoice item details
 - Admin area for managing products, customers, orders, categories, and reports, protected by regular user authentication and an `ADMIN_EMAIL` allowlist
 
-Payment processing is not connected to a live payment provider. Card details are validated for format, Israeli ID, and expiry; invoices are saved with a `Pending` payment status.
+Payment processing is not connected to a live payment provider. Card details are validated for format, Israeli ID, and expiry; invoices are saved with a `Pending` payment status. An inactive PayPal starting point for a future version is preserved in `backend/server/payments/paypal.skeleton.js`; it is not imported by the server or checkout route.
 
 ## Tech stack
 
