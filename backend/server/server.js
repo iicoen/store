@@ -41,7 +41,7 @@ const db = require("./config/database");
 
 const { authenticateToken } = require("./middlewares/auth");
 const { authDebug, maskEmail, maskIdentity } = require("./utils/authDebug");
-const { normalizeEmail } = require("./utils/normalizeEmail");
+const { normalizeEmail, sanitizeEmailInput } = require("./utils/normalizeEmail");
 
 app.post("/register", async (req, res) => {
   const {
@@ -54,8 +54,13 @@ app.post("/register", async (req, res) => {
     shipping_address,
     password,
   } = req.body;
-  const normalizedEmail = normalizeEmail(email);
+  const sanitizedEmail = sanitizeEmailInput(email);
+  const normalizedEmail = sanitizedEmail.email;
   const normalizedIdentity = String(identity_number ?? "").trim();
+
+  if (!sanitizedEmail.valid) {
+    return res.status(400).json({ message: "כתובת המייל אינה תקינה" });
+  }
 
   try {
     const checkUserQuery = "SELECT identity_number, email FROM customers WHERE identity_number = ? OR LOWER(email) = ?";
@@ -121,7 +126,7 @@ app.post("/register", async (req, res) => {
 
 app.post("/login", async (req, res) => {
   const rawIdentifier = String(req.body.identifier ?? req.body.identity_number ?? "");
-  const identifier = rawIdentifier.normalize("NFKC").replace(/[\u200B-\u200D\uFEFF\u00A0]/g, "").trim();
+  const identifier = rawIdentifier.normalize("NFKC").replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u0000-\u001F\u007F-\u009F\u00A0]/g, "").trim();
   const { password } = req.body;
   const isEmail = identifier.includes("@");
   const normalizedIdentifier = isEmail ? normalizeEmail(identifier) : identifier;

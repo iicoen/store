@@ -3,14 +3,20 @@ const nodemailer = require("nodemailer");
 const crypto = require("crypto");
 const db = require("../config/database");
 const { authDebug, maskEmail } = require("../utils/authDebug");
-const { normalizeEmail } = require("../utils/normalizeEmail");
+const { sanitizeEmailInput } = require("../utils/normalizeEmail");
 
 const router = express.Router();
 const GENERIC_MESSAGE = "אם קיים חשבון עם כתובת זו, נשלח אליה קישור לאיפוס סיסמה. בדוק גם בתיקיית הספאם.";
 
 router.post("/", async (req, res) => {
-  const email = normalizeEmail(req.body.email);
+  const sanitized = sanitizeEmailInput(req.body.email);
+  const email = sanitized.email;
   let token = null;
+
+  if (!sanitized.valid) {
+    authDebug("forgot:invalid-email", { email: maskEmail(email), reason: sanitized.reason });
+    return res.json({ message: GENERIC_MESSAGE });
+  }
 
   try {
     const [rows] = await db.promise().query(
