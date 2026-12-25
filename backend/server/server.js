@@ -333,14 +333,19 @@ app.get("/api/invoice/:invoiceId/items", authenticateToken, (req, res) => {
   const query = `
     SELECT p.product_name, ii.quantity, ii.unit_price
     FROM invoiceitems ii
+    JOIN invoices i ON i.invoice_id = ii.invoice_id
     JOIN products p ON ii.product_id = p.product_id
-    WHERE ii.invoice_id = ?
+    WHERE ii.invoice_id = ? AND i.customer_id = ?
   `;
 
-  db.query(query, [invoiceId], (error, items) => {
+  db.query(query, [invoiceId, req.user.userId], (error, items) => {
     if (error) {
       console.error("Error fetching invoice items:", error);
       return res.status(500).json({ error: "Database error" });
+    }
+    // חשבונית שלא קיימת וחשבונית של לקוח אחר מקבלות אותה תשובה
+    if (items.length === 0) {
+      return res.status(404).json({ error: "Invoice not found" });
     }
     res.status(200).json({ items });
   });
