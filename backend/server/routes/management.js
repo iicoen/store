@@ -2,14 +2,13 @@ const express = require("express");
 const router = express.Router();
 
 const db = require('../config/database');
-const { normalizeEmail } = require('../utils/normalizeEmail');
+const { normalizeEmail, sanitizeEmailInput } = require('../utils/normalizeEmail');
 const { isNonEmptyString } = require('../utils/validation');
 
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
 
 const path = require('path');
-const { log } = require("console");
 require('dotenv').config({ path: path.join(__dirname, '../process.env') });
 
 const SECRET_KEY = process.env.SECRET_KEY;
@@ -101,45 +100,77 @@ router.post("/logout", (req, res) => {
 
 
 
+// שגיאות מסד נרשמות בשרת. למנהל חוזרת הודעה ברורה בלי פרטים פנימיים
+function sendDbError(res, error, message, inUseMessage) {
+  if (error.code === "ER_ROW_IS_REFERENCED_2" && inUseMessage) {
+    return res.status(409).json({ message: inUseMessage });
+  }
+  if (error.code === "ER_DUP_ENTRY") {
+    return res.status(409).json({ message: "המייל או תעודת הזהות כבר רשומים" });
+  }
+  console.error(message, error);
+  return res.status(500).json({ message });
+}
+
 // קבלת רשימת לקוחות
 router.get('/customers', authenticateAdmin , async (req, res) => {
   try {    
     const [rows] = await db.promise().query('SELECT * FROM customers');
     res.json(rows);
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching customers', error });
+    sendDbError(res, error, "שגיאה בטעינת הלקוחות");
   }
 });
 
+// מנקה את פרטי הלקוח. שדה ריק נשמר כ-NULL, כי מייל ותעודת זהות חייבים להיות ייחודיים
+function parseCustomer(body) {
+  const clean = (value) => String(value ?? "").trim() || null;
+  const firstName = clean(body.first_name);
+  const lastName = clean(body.last_name);
+  if (!firstName || !lastName) return { error: "חסר שם פרטי או שם משפחה" };
+
+  let email = null;
+  if (clean(body.email)) {
+    const sanitized = sanitizeEmailInput(body.email);
+    if (!sanitized.valid) return { error: "כתובת המייל אינה תקינה" };
+    email = sanitized.email;
+  }
+  return {
+    values: [firstName, lastName, clean(body.identity_number), clean(body.address), clean(body.phone), email, clean(body.shipping_address)],
+  };
+}
+
 // הוספת לקוח חדש
 router.post('/customers', authenticateAdmin , async (req, res) => {
-  const { first_name, last_name, identity_number, address, phone, email, shipping_address } = req.body;
+  const { error: inputError, values } = parseCustomer(req.body);
+  if (inputError) return res.status(400).json({ message: inputError });
   try {
     await db.promise().query(
       `INSERT INTO customers (first_name, last_name, identity_number, address, phone, email, shipping_address) 
       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [first_name, last_name, identity_number, address, phone, normalizeEmail(email), shipping_address]
+      values
     );
     res.status(201).json({ message: 'Customer added successfully' });
   } catch (error) {
-    res.status(500).json({ message: 'Error adding customer', error });
+    sendDbError(res, error, "שגיאה בהוספת הלקוח");
   }
 });
 
 // עדכון פרטי לקוח
 router.put('/customers/:id', authenticateAdmin, async (req, res) => {
   const customerId = req.params.id;
-  const { first_name, last_name, identity_number, address, phone, email, shipping_address } = req.body;
+  const { error: inputError, values } = parseCustomer(req.body);
+  if (inputError) return res.status(400).json({ message: inputError });
   try {
     await db.promise().query(
       `UPDATE customers 
       SET first_name = ?, last_name = ?, identity_number = ?, address = ?, phone = ?, email = ?, shipping_address = ? 
       WHERE customer_id = ?`,
-      [first_name, last_name, identity_number, address, phone, email, shipping_address, customerId]
+      [...values, customerId]
     );
     res.json({ message: 'Customer updated successfully' });
   } catch (error) {
-    res.status(500).json({ message: 'Error updating customer', error });
+    sendDbError(res, error, "שגיאה בעדכון הלקוח");
   }
 });
 
@@ -148,65 +179,97 @@ router.delete('/customers/:id', authenticateAdmin, async (req, res) => {
   const customerId = req.params.id;
   
   try {
-    await db.promise().query('DELETE FROM customers WHERE customer_id = ?', [customerId]);
-    
+    await db.withTransaction(async (connection) => {
+      await connection.query('DELETE FROM cartitems WHERE customer_id = ?', [customerId]);
+      await connection.query('DELETE FROM customers WHERE customer_id = ?', [customerId]);
+    });
     res.json({ message: 'Customer deleted successfully' });
   } catch (error) {
-    console.log(error);
-
-    res.status(500).json({ message: 'Error deleting customer', error });
+    sendDbError(res, error, "שגיאה במחיקת הלקוח", "אי אפשר למחוק לקוח שיש לו הזמנות.");
   }
 });
 
 
 //מוצרים
 
-router.post("/products",authenticateAdmin, (req, res) => {
-  const { name, price, description, quantity, category_id} = req.body;
-  const sql = "INSERT INTO products (product_name, price, description, quantity_in_stock, category_id) VALUES (?, ?, ?, ?,?)";
-  db.query(sql, [name, price, description, quantity, category_id], (error, results) => {
-      if (error) {
-          res.status(500).send(error);
-      } else {
-          res.status(201).send("Product added");
-      }
-  });
-});
+// בודק את פרטי המוצר ומחזיר ערכים מוכנים לשמירה, או הודעת שגיאה
+function parseProduct(body) {
+  const name = String(body.product_name ?? body.name ?? "").trim();
+  const price = Number(body.price);
+  const quantity = Number(body.quantity_in_stock ?? body.quantity ?? 0);
+  const recommended = Number(body.recommended_quantity ?? 10);
+  const imageUrl = String(body.image_url ?? "").trim();
 
-router.put('/products/:id', authenticateAdmin, async (req, res) => {
-  const productId = req.params.id;
-  const { product_name, price, description, quantity_in_stock, category_id} = req.body;
+  if (!name) return { error: "חסר שם מוצר" };
+  if (body.price === "" || body.price == null || !Number.isFinite(price) || price < 0) return { error: "המחיר אינו תקין" };
+  if (!Number.isInteger(quantity) || quantity < 0) return { error: "הכמות במלאי אינה תקינה" };
+  if (!Number.isInteger(recommended) || recommended < 0) return { error: "הכמות המומלצת אינה תקינה" };
+  if (imageUrl && !/^https?:\/\//i.test(imageUrl)) return { error: "קישור לתמונה חייב להתחיל ב-http או https" };
+  if (imageUrl.length > 255) return { error: "הקישור לתמונה ארוך מדי" };
+
+  return {
+    values: [name, price, body.description || null, quantity, recommended, imageUrl || null, body.category_id || null],
+  };
+}
+
+router.post("/products", authenticateAdmin, async (req, res) => {
+  const { error, values } = parseProduct(req.body);
+  if (error) return res.status(400).json({ message: error });
 
   try {
-    const sql ="UPDATE products SET product_name = ?, price = ?, description = ?, quantity_in_stock = ?, category_id = ? WHERE product_id = ?";
-    await db.promise().query(sql, [product_name, price, description, quantity_in_stock, category_id, productId]);
-    res.json({ message: 'Product updated successfully' });
-  } catch (error) {
-    res.status(500).json({ message: 'Error updating Product', error });
+    await db.promise().query(
+      `INSERT INTO products (product_name, price, description, quantity_in_stock, recommended_quantity, image_url, category_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      values
+    );
+    res.status(201).json({ message: "Product added" });
+  } catch (err) {
+    sendDbError(res, err, "שגיאה בהוספת המוצר");
   }
 });
 
+router.put('/products/:id', authenticateAdmin, async (req, res) => {
+  const { error, values } = parseProduct(req.body);
+  if (error) return res.status(400).json({ message: error });
 
-router.delete("/products/:id", authenticateAdmin, (req, res) => {
+  try {
+    await db.promise().query(
+      `UPDATE products
+       SET product_name = ?, price = ?, description = ?, quantity_in_stock = ?, recommended_quantity = ?, image_url = ?, category_id = ?
+       WHERE product_id = ?`,
+      [...values, req.params.id]
+    );
+    res.json({ message: 'Product updated successfully' });
+  } catch (err) {
+    sendDbError(res, err, "שגיאה בעדכון המוצר");
+  }
+});
+
+// מוצר שנמכר נשאר, כי חשבוניות קיימות מצביעות עליו
+router.delete("/products/:id", authenticateAdmin, async (req, res) => {
   const productId = req.params.id;
-  db.query("DELETE FROM products WHERE product_id = ?", [productId], (error) => {
-      if (error) {
-          res.status(500).send(error);
-      } else {
-          res.send("Product deleted");
-      }
-  });
+  try {
+    await db.withTransaction(async (connection) => {
+      await connection.query("DELETE FROM cartitems WHERE product_id = ?", [productId]);
+      await connection.query("DELETE FROM products WHERE product_id = ?", [productId]);
+    });
+    res.json({ message: "Product deleted" });
+  } catch (err) {
+    sendDbError(res, err, "שגיאה במחיקת המוצר", "אי אפשר למחוק מוצר שכבר נמכר. אפשר לעדכן את המלאי שלו ל-0.");
+  }
 });
 
 
 // הוספת קטגוריה חדשה
 router.post('/categories', authenticateAdmin, async (req, res) => {
-  const { category_name } = req.body;
+  const category_name = String(req.body.category_name ?? "").trim();
+  if (!category_name) return res.status(400).json({ message: "חסר שם קטגוריה" });
   try {
       await db.promise().query('INSERT INTO categories (category_name) VALUES (?)', [category_name]);
       res.status(201).json({ message: 'קטגוריה נוספה בהצלחה' });
   } catch (error) {
-      res.status(500).json({ error: 'שגיאה בהוספת קטגוריה' });
+      if (error.code === "ER_DUP_ENTRY") return res.status(409).json({ message: "הקטגוריה כבר קיימת" });
+      sendDbError(res, error, "שגיאה בהוספת קטגוריה");
   }
 });
 

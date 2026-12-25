@@ -71,6 +71,7 @@ const ProductManagement = () => {
       setOpenModal(false);
     } catch (error) {
       console.error("Error updating product", error);
+      alert(error.response?.data?.message || "שגיאה בעדכון המוצר");
     }
   };
 
@@ -84,6 +85,7 @@ const ProductManagement = () => {
       setOpenModal(false);
     } catch (error) {
       console.error("Error deleting product", error);
+      alert(error.response?.data?.message || "שגיאה במחיקת המוצר");
     }
   };
 
@@ -104,6 +106,7 @@ const ProductManagement = () => {
       setOpenAddModal(false);
     } catch (error) {
       console.error("Error adding product", error);
+      alert(error.response?.data?.message || "שגיאה בהוספת המוצר");
     }
   };
 
@@ -316,7 +319,7 @@ const ProductManagement = () => {
                   <TextField
                     label="תיאור מוצר"
                     fullWidth
-                    value={editProduct.description}
+                    value={editProduct.description || ""}
                     onChange={(e) =>
                       setEditProduct({...editProduct, description: e.target.value,})}/>
                 </Grid>
@@ -337,7 +340,7 @@ const ProductManagement = () => {
                 <Grid item xs={12}>
                   <TextField
                     label="קישור לתמונה"
-                    type="number" fullWidth value={editProduct.image_url}
+                    type="url" fullWidth value={editProduct.image_url || ""}
                     onChange={(e) =>
                       setEditProduct({...editProduct, image_url: e.target.value,})}/>
                 </Grid>

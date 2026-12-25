@@ -309,3 +309,11 @@ h4 {
   cursor: pointer;
 }
 
+
+.product-image {
+  display: block;
+  width: 100%;
+  height: 140px;
+  object-fit: contain;
+  margin-bottom: 10px;
+}

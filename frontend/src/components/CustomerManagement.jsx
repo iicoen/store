@@ -84,6 +84,7 @@ const CustomerManagement = () => {
       setOpenModal(false);
     } catch (error) {
       console.error("Error updating customer", error);
+      alert(error.response?.data?.message || "שגיאה בעדכון הלקוח");
     }
   };
 
@@ -96,6 +97,7 @@ const CustomerManagement = () => {
       setOpenModal(false);
     } catch (error) {
       console.error("Error deleting customer", error);
+      alert(error.response?.data?.message || "שגיאה במחיקת הלקוח");
     }
   };
 
@@ -118,6 +120,7 @@ const CustomerManagement = () => {
       setOpenAddModal(false);
     } catch (error) {
       console.error("Error adding customer", error);
+      alert(error.response?.data?.message || "שגיאה בהוספת הלקוח");
     }
   };
   const hiddenFields = ["customer_id", "created_at", "updated_at"]; // שדות להסתרה
@@ -223,7 +226,7 @@ const CustomerManagement = () => {
                 <TextField
                   label={fieldLabels[field] || field.replace("_", " ")}
                   fullWidth
-                  value={editCustomer[field]}
+                  value={editCustomer[field] || ""}
                   onChange={(e) =>
                     setEditCustomer({
                       ...editCustomer,

@@ -342,10 +342,13 @@ const clearCart = async () => {
         products.map((product) => (
           <motion.div
             className="product-card"
-            key={product.id}
+            key={product.product_id}
             whileHover={{ scale: 1.05 }}
             transition={{ type: "spring", stiffness: 300 }}
           >
+            {product.image_url && (
+              <img className="product-image" src={product.image_url} alt={product.product_name} loading="lazy" />
+            )}
             <Typography variant="h6">{product.product_name}</Typography>
             <Typography variant="body2">{product.description}</Typography>
             <Typography variant="body1">₪{product.price}</Typography>
