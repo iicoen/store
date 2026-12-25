@@ -345,6 +345,40 @@ router.put('/orders/:id/status', authenticateAdmin, async (req, res) => {
   }
 });
 
+// דוחות. הזמנות שבוטלו לא נספרות במכירות
+router.get('/reports', authenticateAdmin, async (req, res) => {
+  try {
+    const [[summary], [topProducts], [lowStock]] = await Promise.all([
+      db.promise().query(
+        `SELECT COUNT(CASE WHEN payment_status <> 'Canceled' THEN 1 END) AS orders_count,
+                COALESCE(SUM(CASE WHEN payment_status = 'Paid' THEN total_amount END), 0) AS paid_total,
+                COALESCE(SUM(CASE WHEN payment_status = 'Pending' THEN total_amount END), 0) AS pending_total,
+                COUNT(CASE WHEN payment_status = 'Canceled' THEN 1 END) AS canceled_count
+         FROM invoices`
+      ),
+      db.promise().query(
+        `SELECT p.product_id, p.product_name, SUM(ii.quantity) AS units_sold, SUM(ii.quantity * ii.unit_price) AS sales_total
+         FROM invoiceitems ii
+         JOIN invoices i ON i.invoice_id = ii.invoice_id
+         JOIN products p ON p.product_id = ii.product_id
+         WHERE i.payment_status <> 'Canceled'
+         GROUP BY p.product_id, p.product_name
+         ORDER BY units_sold DESC, p.product_id
+         LIMIT 5`
+      ),
+      db.promise().query(
+        `SELECT product_id, product_name, quantity_in_stock, recommended_quantity
+         FROM products
+         WHERE quantity_in_stock < recommended_quantity
+         ORDER BY quantity_in_stock, product_id`
+      ),
+    ]);
+    res.json({ summary: summary[0], topProducts, lowStock });
+  } catch (error) {
+    sendDbError(res, error, "שגיאה בטעינת הדוחות");
+  }
+});
+
 // פונקציית אימות טוקן
 router.get('/verify', authenticateAdmin, (req, res) => {
   // const authHeader = req.headers['authorization'];
