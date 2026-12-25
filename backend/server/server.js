@@ -3,6 +3,7 @@ const mysql = require("mysql2");
 const app = express();
 const port = process.env.PORT || 3001;
 const cors = require("cors");
+const { createAuthLimiter } = require("./middlewares/rateLimit");
 
 // לצורך פונקצית אימות
 
@@ -24,6 +25,13 @@ app.use(cors({
   origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",").map((origin) => origin.trim()) : true,
 }));
 app.use(express.json());
+
+// בענן השרת יושב מאחורי proxy, וצריך להגדיר TRUST_PROXY=1 כדי לזהות את כתובת הלקוח
+if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY));
+
+app.use(["/login", "/api/admin/login"], createAuthLimiter());
+app.use("/register", createAuthLimiter());
+app.use(["/api/forgot-password", "/api/reset-password"], createAuthLimiter());
 
 
 const checkoutRouter = require("./routes/checkout");
@@ -256,7 +264,8 @@ app.get("/api/cart", authenticateToken, (req, res) => {
 app.get("/api/products", (req, res) => {
   db.query("SELECT * FROM products", (error, results) => {
     if (error) {
-      res.status(500).send(error);
+      console.error("Query Error:", error);
+      res.status(500).json({ error: "Database error" });
     } else {
       res.json(results);
     }

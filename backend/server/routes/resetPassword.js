@@ -1,5 +1,4 @@
 const express = require("express");
-const nodemailer = require("nodemailer");
 const bcrypt = require("bcrypt");
 
 const db = require('../config/database');
@@ -33,17 +32,21 @@ router.post("/:token", async (req, res) => {
        const saltRounds = 10; // מספר הסבבים בהצפנה
        const hashedPassword = await bcrypt.hash(password, saltRounds);
 
-    const [rows] = await db.promise().query("SELECT identity_number FROM customers WHERE LOWER(TRIM(email)) = ?", [email]);
+    const [rows] = await db.promise().query("SELECT customer_id, identity_number FROM customers WHERE LOWER(TRIM(email)) = ?", [email]);
     authDebug("reset:customer-lookup", { email: maskEmail(email), rows: rows.length });
     if (rows.length === 0) {
       return res.status(400).json({ message: "No customer found with this email" });
     }
-    const identity_number = rows[0].identity_number;  
+    const { customer_id, identity_number } = rows[0];
 
-    const [updateResult] = await db.promise().query("UPDATE users SET password_hash = ? WHERE identity_number = ?", [hashedPassword, identity_number]);
+    const [updateResult] = await db.promise().query("UPDATE users SET password_hash = ? WHERE customer_id = ?", [hashedPassword, customer_id]);
     authDebug("reset:user-update", { identity: maskIdentity(identity_number), affectedRows: updateResult.affectedRows, changedRows: updateResult.changedRows });
     if (updateResult.affectedRows === 0) {
-      return res.status(400).json({ message: "No user found for password reset" });
+      // לקוח שהמנהל הוסיף עדיין אין לו משתמש. הקישור הגיע למייל שלו, ולכן אפשר ליצור אותו עכשיו
+      await db.promise().query(
+        "INSERT INTO users (customer_id, identity_number, password_hash) VALUES (?, ?, ?)",
+        [customer_id, identity_number, hashedPassword]
+      );
     }
 
 
