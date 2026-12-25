@@ -40,3 +40,8 @@
             background-color: #fff3cd;
             border-radius: 5px;
         }
+
+        .order-summary {
+            margin-bottom: 15px;
+            line-height: 1.8;
+        }

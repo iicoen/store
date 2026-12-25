@@ -89,6 +89,7 @@ const CustomerManagement = () => {
   };
 
   const deleteCustomer = async (customerId) => {
+    if (!window.confirm("למחוק את הלקוח? אי אפשר לשחזר אותו.")) return;
     const token = localStorage.getItem("adminToken");
     try {
       await axios.delete(`${apiUrl}/api/admin/customers/${customerId}`, 

@@ -76,6 +76,7 @@ const ProductManagement = () => {
   };
 
   const deleteProduct = async (productId) => {
+    if (!window.confirm("למחוק את המוצר? אי אפשר לשחזר אותו.")) return;
     const token = localStorage.getItem("adminToken");
     try {
       await axios.delete(`${apiUrl}/api/admin/products/${productId}`, {
@@ -311,6 +312,17 @@ const ProductManagement = () => {
                     value={editProduct.description || ""}
                     onChange={(e) =>
                       setEditProduct({...editProduct, description: e.target.value,})}/>
+                </Grid>
+                <Grid item xs={12}>
+                  <Autocomplete
+                    options={categories}
+                    getOptionLabel={(option) => option.category_name}
+                    value={categories.find((c) => c.category_id === editProduct.category_id) || null}
+                    onChange={(event, newValue) =>
+                      setEditProduct({ ...editProduct, category_id: newValue?.category_id || null })
+                    }
+                    renderInput={(params) => <TextField {...params} label="קטגוריה" fullWidth />}
+                  />
                 </Grid>
                 <Grid item xs={12}>
                   <TextField

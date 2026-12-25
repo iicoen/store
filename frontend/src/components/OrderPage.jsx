@@ -8,6 +8,7 @@ import useTokenExpirationWatcher from "../hooks/useTokenExpirationWatcher";
 export default function OrderPage() {
   const [paymentMethod, setPaymentMethod] = useState("paypal");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [cartItems, setCartItems] = useState([]);
   const [creditCardNumber, setCreditCardNumber] = useState("");
   const [expiryDate, setExpiryDate] = useState("");
   const [cardOwnerId, setCardOwnerId] = useState("");
@@ -22,6 +23,17 @@ export default function OrderPage() {
       navigate("/login");
     }
   });
+
+  // סיכום ההזמנה, כדי שהלקוח יראה מה הוא מזמין לפני האישור
+  useEffect(() => {
+    if (!token) return;
+    fetch(`${apiUrl}/api/cart`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((response) => response.json())
+      .then((data) => setCartItems(data.cartItems || []))
+      .catch((error) => console.error("Error loading cart:", error));
+  }, [token]);
+
+  const total = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   const handleOrder = async () => {
     setIsProcessing(true);
@@ -66,6 +78,16 @@ export default function OrderPage() {
   return (
     <div className="order-page">
       <h2>ביצוע הזמנה</h2>
+      {cartItems.length > 0 && (
+        <div className="order-summary">
+          {cartItems.map((item) => (
+            <div key={item.product_id}>
+              {item.product_name} - {item.quantity} יח', ₪{(item.price * item.quantity).toFixed(2)}
+            </div>
+          ))}
+          <strong>סה"כ לתשלום: ₪{total.toFixed(2)}</strong>
+        </div>
+      )}
       <p className="payment-note">
         תשלום הדגמה: לא מתבצע חיוב. אל תזינו פרטי כרטיס אמיתיים.
       </p>
