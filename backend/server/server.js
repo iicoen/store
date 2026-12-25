@@ -42,7 +42,7 @@ const db = require("./config/database");
 const { authenticateToken } = require("./middlewares/auth");
 const { authDebug, maskEmail, maskIdentity } = require("./utils/authDebug");
 const { normalizeEmail, sanitizeEmailInput } = require("./utils/normalizeEmail");
-const { MIN_PASSWORD_LENGTH, isNonEmptyString, isValidNewPassword } = require("./utils/validation");
+const { MIN_PASSWORD_LENGTH, isNonEmptyString, isValidNewPassword, parseQuantity } = require("./utils/validation");
 
 app.post("/register", async (req, res) => {
   const {
@@ -183,7 +183,11 @@ app.post("/verify-token", authenticateToken, async (req, res) => {
 app.post("/updateCart", authenticateToken, async (req, res) => {
   try {
     const userId = req.user.userId;
-    const { product_id, quantity } = req.body;
+    const { product_id } = req.body;
+    const quantity = parseQuantity(req.body.quantity);
+    if (quantity === null) {
+      return res.status(400).json({ valid: false, error: "Invalid quantity", code: "INVALID_QUANTITY" });
+    }
     // זה יעבוד טוב גם בלי התוספת הזאת כי הדאטה בייס מוגדר עם מפחות נכונים שלא יכול להוסיף לעגלה מוצר שלא קיים במוצרים
     // if(!(await  db.query(`SELECT EXISTS(SELECT 1 FROM products WHERE product_id = product_id)`))[0].exists)
     if (
@@ -270,7 +274,11 @@ app.get("/api/categories", async (req, res) => {
 app.put(`/api/updateCartItem`, authenticateToken, (req, res) => {
   try {
     const userId = req.user.userId;
-    const { product_id, quantity } = req.body;
+    const { product_id } = req.body;
+    const quantity = parseQuantity(req.body.quantity);
+    if (quantity === null) {
+      return res.status(400).json({ valid: false, error: "Invalid quantity", code: "INVALID_QUANTITY" });
+    }
     const query = `UPDATE cartitems SET quantity = ? WHERE customer_id = ? AND product_id = ?`;
     db.query(query, [quantity, userId, product_id], (error, results) => {
       if (error) {

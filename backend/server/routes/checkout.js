@@ -106,6 +106,12 @@ router.post("/checkout", authenticateToken, async (req, res) => {
       return res.status(400).json({ success: false, message: "העגלה ריקה" });
     }
 
+    // הגנה נוספת, למקרה שכמות לא תקינה כבר שמורה בעגלה
+    if (items.some((item) => item.quantity < 1)) {
+      await connection.rollback();
+      return res.status(400).json({ success: false, message: "יש בסל כמות לא תקינה. עדכן את הסל ונסה שוב." });
+    }
+
     const outOfStock = items.find((item) => item.quantity > item.quantity_in_stock);
     if (outOfStock) {
       await connection.rollback();

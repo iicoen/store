@@ -134,14 +134,14 @@ const clearSearch = () => {
   };
 
   const handleQuantityChange = async (e, productId) => {
-    const quantity = parseInt(e.target.value) || 1;
+    const quantity = Math.max(1, parseInt(e.target.value, 10) || 1);
     setQuantities((prev) => ({ ...prev, [productId]: quantity }));
   };
   const handleQuantityChange2 = (productId, newQuantity) => {
     setCart((prevCart) =>
       prevCart.map((item) =>
         item.product_id === productId
-          ? { ...item, quantity: parseInt(newQuantity) }
+          ? { ...item, quantity: newQuantity }
           : item
       )
     );
@@ -179,6 +179,10 @@ const clearSearch = () => {
           setMessage("המוצר כבר לא קיים במלאי");
           setTimeout(() => setMessage(""), 3000);
           break;
+        case "INVALID_QUANTITY":
+          setMessage("הכמות חייבת להיות מספר שלם וחיובי.");
+          setTimeout(() => setMessage(""), 3000);
+          break;
         case "DB_ERROR":
           setMessage("שגיאת בסיס נתונים. אנא נסה שוב.");
           setTimeout(() => setMessage(""), 3000);
@@ -201,7 +205,8 @@ const clearSearch = () => {
 
   // פונקציה לעדכון כמות מוצר בעגלה
   const updateCartItem = async (productId, newQuantity) => {
-    await fetch(`${apiUrl}/api/updateCartItem`, {
+    try {
+    const res = await fetch(`${apiUrl}/api/updateCartItem`, {
       method: "PUT",
       headers: {
         "Content-Type": "application/json",
@@ -209,9 +214,13 @@ const clearSearch = () => {
       },
       body: JSON.stringify({
         product_id: productId,
-        quantity: newQuantity,
+        quantity: Number(newQuantity),
       }),
     });
+    if (!res.ok) throw res;
+    } catch (err) {
+      await handleResponseError(err);
+    }
     fetchCart();
   };
 
