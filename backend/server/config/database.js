@@ -3,31 +3,34 @@ const path = require('path');
 
 require('dotenv').config({ path: path.join(__dirname, '../process.env') });
 
-// יצירת חיבור למסד הנתונים
-const db = mysql.createConnection({
+// Pool: מאגר חיבורים. כל בקשה מקבלת חיבור פנוי, ולכן לקוחות לא מפריעים זה לזה.
+// כשחיבור נופל, ה-Pool פותח חדש במקומו.
+const db = mysql.createPool({
   host: process.env.DB_HOST,
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
+  waitForConnections: true,
+  connectionLimit: Number(process.env.DB_CONNECTION_LIMIT) || 10, // מספר החיבורים המקסימלי
+  queueLimit: 0, // כמה בקשות יכולות להמתין לחיבור (0 = ללא מגבלה)
 });
 
-
-
-// יצירת Pool
-// const db = mysql.createPool({
-//   host: "localhost",
-//   user: "root",
-//   password: "your_password",
-//   database: "your_database",
-//   waitForConnections: true,
-//   connectionLimit: 10, // מספר החיבורים המקסימלי ב-Pool
-//   queueLimit: 0, // מספר החיבורים שניתן להמתין להם בתור (0 = ללא מגבלה)
-// });
-
-
-db.connect((err) => {
-  if (err) throw err;
-  console.log("Connected to database");
-});
+// כמה שאילתות שחייבות להצליח יחד: או שכולן נשמרות, או שאף אחת לא.
+// הטרנזקציה תופסת חיבור אחד משלה עד הסוף.
+async function withTransaction(work) {
+  const connection = await db.promise().getConnection();
+  try {
+    await connection.beginTransaction();
+    const result = await work(connection);
+    await connection.commit();
+    return result;
+  } catch (error) {
+    try { await connection.rollback(); } catch (_) {}
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
 
 module.exports = db;
+module.exports.withTransaction = withTransaction;

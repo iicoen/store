@@ -88,17 +88,20 @@ app.post("/register", async (req, res) => {
     const passwordHash = await bcrypt.hash(password, saltRounds);
 
     // הוספת המשתמש לטבלת הלקוחות
-    const [customerResult] = await db.promise().query(
-      `INSERT INTO customers (first_name, last_name, identity_number, address, phone, email, shipping_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [first_name, last_name, normalizedIdentity, address, phone, normalizedEmail, shipping_address]
-    );
+    // שתי ההוספות בטרנזקציה, כדי שלא יישאר לקוח בלי משתמש
+    await db.withTransaction(async (connection) => {
+      const [customerResult] = await connection.query(
+        `INSERT INTO customers (first_name, last_name, identity_number, address, phone, email, shipping_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [first_name, last_name, normalizedIdentity, address, phone, normalizedEmail, shipping_address]
+      );
 
-    // הוספת המשתמש לטבלת המשתמשים עם הסיסמה המוצפנת
-    const [userResult] = await db.promise().query(
-      `INSERT INTO users (customer_id, identity_number, password_hash) VALUES (?, ?, ?)`,
-      [customerResult.insertId, normalizedIdentity, passwordHash]
-    );
-    authDebug("register:user-insert", { customer_id: customerResult.insertId, user_id: userResult.insertId });
+      // הוספת המשתמש לטבלת המשתמשים עם הסיסמה המוצפנת
+      const [userResult] = await connection.query(
+        `INSERT INTO users (customer_id, identity_number, password_hash) VALUES (?, ?, ?)`,
+        [customerResult.insertId, normalizedIdentity, passwordHash]
+      );
+      authDebug("register:user-insert", { customer_id: customerResult.insertId, user_id: userResult.insertId });
+    });
 
     return res.status(201).json({ message: "User registered successfully" });
   } catch (error) {
@@ -460,6 +463,15 @@ app.use((error, req, res, next) => {
 });
 
 // הפעלת השרת
+if (!SECRET_KEY) {
+  console.error("SECRET_KEY is missing. Set it in process.env before starting the server.");
+  process.exit(1);
+}
+
 app.listen(port, () => {
   console.log(`Server running on http://localhost:${port}`);
+  db.promise()
+    .query("SELECT 1")
+    .then(() => console.log("Connected to database"))
+    .catch((error) => console.error("Database connection failed:", error.code || error.message));
 });

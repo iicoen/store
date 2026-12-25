@@ -83,95 +83,105 @@ async function sendInvoiceEmail({ invoiceId, items, totalAmount, customerEmail }
   });
 }
 
-router.post("/checkout", authenticateToken, async (req, res) => {
-  const customerId = req.user.userId;
-  const connection = db.promise();
-  let transactionStarted = false;
+// שגיאה שהלקוח צריך לראות (סל ריק, חסר במלאי) ולא תקלה בשרת
+class CheckoutError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
 
+// שומר את ההזמנה: חשבונית, פריטים, הורדת מלאי וריקון הסל, הכול בטרנזקציה אחת
+async function saveOrder(connection, customerId) {
+  // FOR UPDATE נועל את השורות, כדי ששני לקוחות לא יקנו את אותו פריט אחרון
+  const [items] = await connection.query(
+    `SELECT cartitems.product_id, cartitems.quantity, products.product_name, products.price, products.quantity_in_stock
+     FROM cartitems
+     JOIN products ON products.product_id = cartitems.product_id
+     WHERE cartitems.customer_id = ?
+     ORDER BY cartitems.product_id
+     FOR UPDATE`,
+    [customerId]
+  );
+
+  if (items.length === 0) {
+    throw new CheckoutError(400, "העגלה ריקה");
+  }
+  // הגנה נוספת, למקרה שכמות לא תקינה כבר שמורה בעגלה
+  if (items.some((item) => item.quantity < 1)) {
+    throw new CheckoutError(400, "יש בסל כמות לא תקינה. עדכן את הסל ונסה שוב.");
+  }
+  const outOfStock = items.find((item) => item.quantity > item.quantity_in_stock);
+  if (outOfStock) {
+    throw new CheckoutError(409, `אין מספיק מלאי עבור ${outOfStock.product_name}`);
+  }
+
+  // המחיר נלקח מהמסד ולא מהדפדפן. החישוב באגורות מונע שגיאות עיגול
+  const totalAmount = items.reduce((sum, item) => sum + Math.round(Number(item.price) * 100) * item.quantity, 0) / 100;
+  const [invoiceResult] = await connection.query(
+    "INSERT INTO invoices (customer_id, total_amount, payment_status) VALUES (?, ?, 'Pending')",
+    [customerId, totalAmount]
+  );
+  const invoiceId = invoiceResult.insertId;
+
+  for (const item of items) {
+    await connection.query(
+      "INSERT INTO invoiceitems (invoice_id, product_id, quantity, unit_price) VALUES (?, ?, ?, ?)",
+      [invoiceId, item.product_id, item.quantity, item.price]
+    );
+    await connection.query(
+      "UPDATE products SET quantity_in_stock = quantity_in_stock - ? WHERE product_id = ?",
+      [item.quantity, item.product_id]
+    );
+  }
+
+  await connection.query("DELETE FROM cartitems WHERE customer_id = ?", [customerId]);
+  return { invoiceId, items, totalAmount };
+}
+
+// אם שתי הזמנות ננעלו זו על זו, המסד מבטל אחת מהן ואפשר פשוט לנסות שוב
+async function saveOrderWithRetry(customerId, attemptsLeft = 3) {
   try {
-    await connection.beginTransaction();
-    transactionStarted = true;
-
-    const [items] = await connection.query(
-      `SELECT cartitems.product_id, cartitems.quantity, products.product_name, products.price, products.quantity_in_stock
-       FROM cartitems
-       JOIN products ON products.product_id = cartitems.product_id
-       WHERE cartitems.customer_id = ?
-       FOR UPDATE`,
-      [customerId]
-    );
-
-    if (items.length === 0) {
-      await connection.rollback();
-      return res.status(400).json({ success: false, message: "העגלה ריקה" });
-    }
-
-    // הגנה נוספת, למקרה שכמות לא תקינה כבר שמורה בעגלה
-    if (items.some((item) => item.quantity < 1)) {
-      await connection.rollback();
-      return res.status(400).json({ success: false, message: "יש בסל כמות לא תקינה. עדכן את הסל ונסה שוב." });
-    }
-
-    const outOfStock = items.find((item) => item.quantity > item.quantity_in_stock);
-    if (outOfStock) {
-      await connection.rollback();
-      return res.status(409).json({
-        success: false,
-        message: `אין מספיק מלאי עבור ${outOfStock.product_name}`,
-      });
-    }
-
-    const totalAmount = items.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0);
-    const [invoiceResult] = await connection.query(
-      "INSERT INTO invoices (customer_id, total_amount, payment_status) VALUES (?, ?, 'Pending')",
-      [customerId, totalAmount]
-    );
-    const invoiceId = invoiceResult.insertId;
-
-    for (const item of items) {
-      await connection.query(
-        "INSERT INTO invoiceitems (invoice_id, product_id, quantity, unit_price) VALUES (?, ?, ?, ?)",
-        [invoiceId, item.product_id, item.quantity, item.price]
-      );
-      const [stockResult] = await connection.query(
-        "UPDATE products SET quantity_in_stock = quantity_in_stock - ? WHERE product_id = ? AND quantity_in_stock >= ?",
-        [item.quantity, item.product_id, item.quantity]
-      );
-      if (stockResult.affectedRows !== 1) {
-        throw new Error(`Stock update failed for product ${item.product_id}`);
-      }
-    }
-
-    await connection.query("DELETE FROM cartitems WHERE customer_id = ?", [customerId]);
-    await connection.commit();
-    transactionStarted = false;
-
-    let emailSent = true;
-    let emailWarning = null;
-    try {
-      await sendInvoiceEmail({ invoiceId, items, totalAmount, customerEmail: req.user.email });
-    } catch (emailError) {
-      emailSent = false;
-      emailWarning = emailError.code || "INVOICE_EMAIL_FAILED";
-      console.error("Invoice email failed:", emailError);
-    }
-
-    return res.json({
-      success: true,
-      invoiceId,
-      emailSent,
-      ...(emailWarning ? { warning: emailWarning } : {}),
-      message: emailSent
-        ? "הזמנה בוצעה בהצלחה!"
-        : "ההזמנה נשמרה, אך שליחת חשבונית במייל נכשלה",
-    });
+    return await db.withTransaction((connection) => saveOrder(connection, customerId));
   } catch (error) {
-    if (transactionStarted) {
-      try { await connection.rollback(); } catch (_) {}
+    if (error.code === "ER_LOCK_DEADLOCK" && attemptsLeft > 1) {
+      return saveOrderWithRetry(customerId, attemptsLeft - 1);
+    }
+    throw error;
+  }
+}
+
+router.post("/checkout", authenticateToken, async (req, res) => {
+  let order;
+  try {
+    order = await saveOrderWithRetry(req.user.userId);
+  } catch (error) {
+    if (error instanceof CheckoutError) {
+      return res.status(error.status).json({ success: false, message: error.message });
     }
     console.error("Checkout failed:", error);
     return res.status(500).json({ success: false, message: "ההזמנה נכשלה ולא נשמרה" });
   }
+
+  // המייל נשלח אחרי השמירה, ולכן תקלה במייל לא מבטלת את ההזמנה
+  let emailWarning = null;
+  try {
+    await sendInvoiceEmail({ ...order, customerEmail: req.user.email });
+  } catch (emailError) {
+    emailWarning = emailError.code || "INVOICE_EMAIL_FAILED";
+    console.error("Invoice email failed:", emailWarning, emailError.message);
+  }
+
+  const emailSent = emailWarning === null;
+  return res.json({
+    success: true,
+    invoiceId: order.invoiceId,
+    emailSent,
+    ...(emailWarning ? { warning: emailWarning } : {}),
+    message: emailSent
+      ? "הזמנה בוצעה בהצלחה!"
+      : "ההזמנה נשמרה, אך שליחת חשבונית במייל נכשלה",
+  });
 });
 
 router.post("/validatePayment", (req, res) => {
