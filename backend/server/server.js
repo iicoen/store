@@ -42,6 +42,7 @@ const db = require("./config/database");
 const { authenticateToken } = require("./middlewares/auth");
 const { authDebug, maskEmail, maskIdentity } = require("./utils/authDebug");
 const { normalizeEmail, sanitizeEmailInput } = require("./utils/normalizeEmail");
+const { MIN_PASSWORD_LENGTH, isNonEmptyString, isValidNewPassword } = require("./utils/validation");
 
 app.post("/register", async (req, res) => {
   const {
@@ -58,69 +59,54 @@ app.post("/register", async (req, res) => {
   const normalizedEmail = sanitizedEmail.email;
   const normalizedIdentity = String(identity_number ?? "").trim();
 
+  if (!isNonEmptyString(first_name) || !isNonEmptyString(last_name) || !normalizedIdentity) {
+    return res.status(400).json({ message: "לא מילאת את כל שדות החובה" });
+  }
   if (!sanitizedEmail.valid) {
     return res.status(400).json({ message: "כתובת המייל אינה תקינה" });
   }
+  if (!isValidNewPassword(password)) {
+    return res.status(400).json({ message: `הסיסמה חייבת להכיל לפחות ${MIN_PASSWORD_LENGTH} תווים` });
+  }
 
   try {
-    const checkUserQuery = "SELECT identity_number, email FROM customers WHERE identity_number = ? OR LOWER(email) = ?";
-    db.query(checkUserQuery, [normalizedIdentity, normalizedEmail], async (err, results) => {
-      if (err) {
-        return res.status(500).json({ error: "Database error" });
-      }
+    const [existing] = await db.promise().query(
+      "SELECT identity_number, email FROM customers WHERE identity_number = ? OR LOWER(email) = ?",
+      [normalizedIdentity, normalizedEmail]
+    );
+    authDebug("register:customer-lookup", { identity: maskIdentity(normalizedIdentity), email: maskEmail(normalizedEmail), rows: existing.length });
 
-      authDebug("register:customer-lookup", { identity: maskIdentity(normalizedIdentity), email: maskEmail(normalizedEmail), rows: results.length });
-      if (results.some((row) => String(row.identity_number) === normalizedIdentity)) {
-        return res.status(409).json({ message: "תעודת הזהות כבר רשומה" });
-      }
-      if (results.some((row) => String(row.email).trim().toLowerCase() === normalizedEmail)) {
-        return res.status(409).json({ message: "המייל כבר רשום" });
-      }
+    if (existing.some((row) => String(row.identity_number) === normalizedIdentity)) {
+      return res.status(409).json({ message: "תעודת הזהות כבר רשומה" });
+    }
+    if (existing.length > 0) {
+      return res.status(409).json({ message: "המייל כבר רשום" });
+    }
 
-      // הצפנת הסיסמה
-      const saltRounds = 10; // מספר הסבבים בהצפנה
-      const passwordHash = await bcrypt.hash(password, saltRounds);
+    // הצפנת הסיסמה
+    const saltRounds = 10; // מספר הסבבים בהצפנה
+    const passwordHash = await bcrypt.hash(password, saltRounds);
 
-      // הוספת המשתמש לטבלת הלקוחות
-      const insertCustomerQuery = `INSERT INTO customers (first_name, last_name, identity_number, address, phone, email, shipping_address) VALUES (?, ?, ?, ?, ?, ?, ?)`;
-      db.query(
-        insertCustomerQuery,
-        [
-          first_name,
-          last_name,
-          normalizedIdentity,
-          address,
-          phone,
-          normalizedEmail,
-          shipping_address,
-        ],
-        (err, customerResult) => {
-          if (err?.code === "ER_DUP_ENTRY") {
-            return res.status(409).json({ message: "המייל או תעודת הזהות כבר רשומים" });
-          }
-          if (err) {
-            return res.status(500).json({ error: "Database error" });
-          }
+    // הוספת המשתמש לטבלת הלקוחות
+    const [customerResult] = await db.promise().query(
+      `INSERT INTO customers (first_name, last_name, identity_number, address, phone, email, shipping_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [first_name, last_name, normalizedIdentity, address, phone, normalizedEmail, shipping_address]
+    );
 
-          // הוספת המשתמש לטבלת המשתמשים עם הסיסמה המוצפנת
-          const insertUserQuery = `INSERT INTO users (customer_id, identity_number, password_hash) VALUES (?, ?, ?)`;
-          db.query(
-            insertUserQuery,
-            [customerResult.insertId, normalizedIdentity, passwordHash],
-            (err, userResult) => {
-              authDebug("register:user-insert", { customer_id: customerResult.insertId, user_id: userResult?.insertId, error: err?.code });
-              if (err) {
-                return res.status(500).json({ error: "Database error" });
-              }
+    // הוספת המשתמש לטבלת המשתמשים עם הסיסמה המוצפנת
+    const [userResult] = await db.promise().query(
+      `INSERT INTO users (customer_id, identity_number, password_hash) VALUES (?, ?, ?)`,
+      [customerResult.insertId, normalizedIdentity, passwordHash]
+    );
+    authDebug("register:user-insert", { customer_id: customerResult.insertId, user_id: userResult.insertId });
 
-              res.status(201).json({ message: "User registered successfully" });
-            }
-          );
-        }
-      );
-    });
+    return res.status(201).json({ message: "User registered successfully" });
   } catch (error) {
-    res.status(500).json({ error: "Server error" });
+    if (error.code === "ER_DUP_ENTRY") {
+      return res.status(409).json({ message: "המייל או תעודת הזהות כבר רשומים" });
+    }
+    console.error("Register failed:", error);
+    return res.status(500).json({ message: "שגיאת שרת" });
   }
 });
 
@@ -128,6 +114,12 @@ app.post("/login", async (req, res) => {
   const rawIdentifier = String(req.body.identifier ?? req.body.identity_number ?? "");
   const identifier = rawIdentifier.normalize("NFKC").replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u0000-\u001F\u007F-\u009F\u00A0]/g, "").trim();
   const { password } = req.body;
+
+  // בלי הבדיקה הזו bcrypt.compare מקבל undefined וזורק שגיאה שמפילה את השרת
+  if (!identifier || !isNonEmptyString(password)) {
+    return res.status(400).json({ message: "יש להזין מייל או תעודת זהות וסיסמה" });
+  }
+
   const isEmail = identifier.includes("@");
   const normalizedIdentifier = isEmail ? normalizeEmail(identifier) : identifier;
 
@@ -145,32 +137,31 @@ app.post("/login", async (req, res) => {
       identifier_length: normalizedIdentifier.length,
       has_password: Boolean(password),
     });
-    db.query(userQuery, [normalizedIdentifier], async (err, results) => {
-      authDebug("login:user-lookup", { rows: results?.length ?? 0, error: err?.code });
-      if (err) return res.status(500).json({ error: "שגיאת מסד נתונים" });
-      if (results.length === 0) {
-        return res.status(400).json({ message: "מייל, תעודת זהות או סיסמה שגויים" });
-      }
+    const [results] = await db.promise().query(userQuery, [normalizedIdentifier]);
+    authDebug("login:user-lookup", { rows: results.length });
+    if (results.length === 0) {
+      return res.status(400).json({ message: "מייל, תעודת זהות או סיסמה שגויים" });
+    }
 
-      const user = results[0];
-      authDebug("login:user-found", { user_id: user.user_id, customer_id: user.customer_id, hash_length: user.password_hash?.length, hash_prefix: user.password_hash?.slice(0, 4) });
-      const isPasswordMatch = await bcrypt.compare(password, user.password_hash);
-      authDebug("login:bcrypt", { match: isPasswordMatch });
-      if (!isPasswordMatch) {
-        return res.status(400).json({ message: "מייל, תעודת זהות או סיסמה שגויים" });
-      }
+    const user = results[0];
+    authDebug("login:user-found", { user_id: user.user_id, customer_id: user.customer_id, hash_length: user.password_hash?.length, hash_prefix: user.password_hash?.slice(0, 4) });
+    const isPasswordMatch = await bcrypt.compare(password, user.password_hash);
+    authDebug("login:bcrypt", { match: isPasswordMatch });
+    if (!isPasswordMatch) {
+      return res.status(400).json({ message: "מייל, תעודת זהות או סיסמה שגויים" });
+    }
 
-      const customerData = {
-        userId: user.customer_id,
-        identity: user.identity_number,
-        email: user.email,
-        full_name: `${user.first_name} ${user.last_name}`,
-      };
-      const token = jwt.sign(customerData, SECRET_KEY, { expiresIn: "1h" });
-      res.status(200).json({ message: "התחברות הצליחה", token });
-    });
+    const customerData = {
+      userId: user.customer_id,
+      identity: user.identity_number,
+      email: user.email,
+      full_name: `${user.first_name} ${user.last_name}`,
+    };
+    const token = jwt.sign(customerData, SECRET_KEY, { expiresIn: "1h" });
+    res.status(200).json({ message: "התחברות הצליחה", token });
   } catch (error) {
-    res.status(500).json({ error: "שגיאת שרת" });
+    console.error("Login failed:", error);
+    res.status(500).json({ message: "שגיאת שרת" });
   }
 });
 
@@ -446,6 +437,14 @@ app.delete("/api/clearCart", authenticateToken, async (req, res) => {
 //     next();
 //   });
 // };
+
+// בקשה משובשת (למשל JSON לא תקין) מחזירה שגיאה מסודרת בלי פרטים פנימיים
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const status = error.status >= 400 && error.status < 500 ? error.status : 500;
+  if (status === 500) console.error("Unhandled error:", error);
+  return res.status(status).json({ message: status === 500 ? "שגיאת שרת" : "הבקשה אינה תקינה" });
+});
 
 // הפעלת השרת
 app.listen(port, () => {

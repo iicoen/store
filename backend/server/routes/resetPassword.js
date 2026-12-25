@@ -5,6 +5,7 @@ const bcrypt = require("bcrypt");
 const db = require('../config/database');
 const { authDebug, maskEmail, maskIdentity } = require('../utils/authDebug');
 const { normalizeEmail } = require('../utils/normalizeEmail');
+const { MIN_PASSWORD_LENGTH, isValidNewPassword } = require('../utils/validation');
 
 const router = express.Router();
 
@@ -13,7 +14,11 @@ const router = express.Router();
 router.post("/:token", async (req, res) => {
   const { token } = req.params;
   const { password } = req.body;
-  
+
+  if (!isValidNewPassword(password)) {
+    return res.status(400).json({ message: `הסיסמה חייבת להכיל לפחות ${MIN_PASSWORD_LENGTH} תווים` });
+  }
+
   try {
     const resetEntry = await db.promise().query(
       "SELECT * FROM passwordresets WHERE token = ? AND created_at >= (NOW() - INTERVAL 60 MINUTE)",

@@ -3,6 +3,7 @@ const router = express.Router();
 
 const db = require('../config/database');
 const { normalizeEmail } = require('../utils/normalizeEmail');
+const { isNonEmptyString } = require('../utils/validation');
 
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
@@ -26,7 +27,7 @@ router.post("/login", async (req, res) => {
     return res.status(503).json({ error: "Admin login is not configured" });
   }
 
-  if (!email || !password) {
+  if (!email || !isNonEmptyString(password)) {
     return res.status(400).json({ error: "Email and password are required" });
   }
 
