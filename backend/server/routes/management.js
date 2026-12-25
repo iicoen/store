@@ -275,6 +275,76 @@ router.post('/categories', authenticateAdmin, async (req, res) => {
 
 
 
+// הזמנות
+
+const ORDER_STATUSES = ["Pending", "Paid", "Canceled"];
+
+router.get('/orders', authenticateAdmin, async (req, res) => {
+  try {
+    const [orders] = await db.promise().query(
+      `SELECT i.invoice_id, i.created_at, i.total_amount, i.payment_status,
+              c.first_name, c.last_name, c.email, c.phone, c.shipping_address, c.address
+       FROM invoices i
+       LEFT JOIN customers c ON c.customer_id = i.customer_id
+       ORDER BY i.invoice_id DESC`
+    );
+    res.json(orders);
+  } catch (error) {
+    sendDbError(res, error, "שגיאה בטעינת ההזמנות");
+  }
+});
+
+router.get('/orders/:id/items', authenticateAdmin, async (req, res) => {
+  try {
+    const [items] = await db.promise().query(
+      `SELECT ii.item_id, p.product_name, ii.quantity, ii.unit_price
+       FROM invoiceitems ii
+       JOIN products p ON p.product_id = ii.product_id
+       WHERE ii.invoice_id = ?`,
+      [req.params.id]
+    );
+    res.json(items);
+  } catch (error) {
+    sendDbError(res, error, "שגיאה בטעינת פריטי ההזמנה");
+  }
+});
+
+// שינוי סטטוס. ביטול מחזיר את הפריטים למלאי, ולכן הוא סופי
+router.put('/orders/:id/status', authenticateAdmin, async (req, res) => {
+  const { status } = req.body;
+  if (!ORDER_STATUSES.includes(status)) {
+    return res.status(400).json({ message: "סטטוס לא תקין" });
+  }
+
+  try {
+    const result = await db.withTransaction(async (connection) => {
+      const [rows] = await connection.query(
+        "SELECT payment_status FROM invoices WHERE invoice_id = ? FOR UPDATE",
+        [req.params.id]
+      );
+      if (rows.length === 0) return { status: 404, message: "ההזמנה לא נמצאה" };
+      const current = rows[0].payment_status;
+      if (current === status) return { status: 200, message: "הסטטוס לא השתנה" };
+      if (current === "Canceled") return { status: 409, message: "אי אפשר לשנות הזמנה שבוטלה" };
+
+      if (status === "Canceled") {
+        await connection.query(
+          `UPDATE products p
+           JOIN (SELECT product_id, SUM(quantity) AS quantity FROM invoiceitems WHERE invoice_id = ? GROUP BY product_id) sold
+             ON sold.product_id = p.product_id
+           SET p.quantity_in_stock = p.quantity_in_stock + sold.quantity`,
+          [req.params.id]
+        );
+      }
+      await connection.query("UPDATE invoices SET payment_status = ? WHERE invoice_id = ?", [status, req.params.id]);
+      return { status: 200, message: "הסטטוס עודכן" };
+    });
+    res.status(result.status).json({ message: result.message });
+  } catch (error) {
+    sendDbError(res, error, "שגיאה בעדכון ההזמנה");
+  }
+});
+
 // פונקציית אימות טוקן
 router.get('/verify', authenticateAdmin, (req, res) => {
   // const authHeader = req.headers['authorization'];
