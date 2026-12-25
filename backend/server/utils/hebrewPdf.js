@@ -6,24 +6,19 @@ const bidi = require("bidi-js")();
 // מחזיר את קטעי השורה בסדר שבו הם מופיעים על הדף, משמאל לימין
 function getVisualRuns(line) {
   const levels = bidi.getEmbeddingLevels(line, "rtl");
-  const mirrored = bidi.getMirroredCharactersMap(line, levels);
+  const mirrored = bidi.getMirroredCharactersMap(line, levels.levels);
   const runs = [];
 
   for (const index of bidi.getReorderedIndices(line, levels)) {
     const isRtl = levels.levels[index] % 2 === 1;
-    let last = runs[runs.length - 1];
-    if (!last || last.isRtl !== isRtl) {
-      last = { isRtl, original: "", visual: "" };
-      runs.push(last);
-    }
-    last.original += line[index];
-    last.visual += mirrored.get(index) || line[index]; // סוגריים מתהפכים בעברית
+    const char = mirrored.get(index) || line[index]; // סוגריים מתהפכים בעברית
+    const last = runs[runs.length - 1];
+    if (last && last.isRtl === isRtl) last.text += char;
+    else runs.push({ isRtl, text: char });
   }
 
   // הגופן הופך בעצמו קטע שיש בו עברית, ולכן מוסרים לו את הטקסט בסדר הרגיל
-  return runs.map(({ isRtl, original, visual }) =>
-    isRtl && /[א-ת]/.test(original) ? [...original].reverse().join("") : visual
-  );
+  return runs.map(({ isRtl, text }) => (isRtl && /[א-ת]/.test(text) ? [...text].reverse().join("") : text));
 }
 
 // features גורם ל-pdfkit לטפל בקטע שלם ולא מילה-מילה
