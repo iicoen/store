@@ -317,3 +317,29 @@ h4 {
   object-fit: contain;
   margin-bottom: 10px;
 }
+
+/* בטלפון הסל עובר מתחת למוצרים, כדי שהעמוד לא יגלוש הצידה */
+@media (max-width: 768px) {
+  .shopping-page {
+    padding: 10px;
+  }
+
+  .shopping-page-container {
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .main-content {
+    margin-left: 0;
+    padding: 10px 0;
+  }
+
+  .products-list {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+
+  .cart-section {
+    position: static;
+    max-height: none;
+  }
+}

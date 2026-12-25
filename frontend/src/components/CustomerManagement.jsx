@@ -172,8 +172,11 @@ const CustomerManagement = () => {
             background: "white",
             padding: "20px",
             margin: "auto",
-            marginTop: "10%",
+            marginTop: "5vh",
             width: "40%",
+            minWidth: "min(90%, 400px)",
+            maxHeight: "90vh",
+            overflowY: "auto",
             borderRadius: "8px",
           }}
         >
@@ -210,8 +213,11 @@ const CustomerManagement = () => {
       background: "white",
       padding: "20px",
       margin: "auto",
-      marginTop: "10%",
+      marginTop: "5vh",
       width: "40%",
+      minWidth: "min(90%, 400px)",
+      maxHeight: "90vh",
+      overflowY: "auto",
       borderRadius: "8px",
     }}
   >
