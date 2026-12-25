@@ -1,8 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import App from './App';
 
-test('renders learn react link', () => {
+test('דף הבית מציג כותרת וכפתור התחלת קנייה', () => {
   render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+  expect(screen.getByText('ברוכים הבאים לחווית קניות חדשה')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'התחילו לקנות עכשיו' })).toBeInTheDocument();
 });

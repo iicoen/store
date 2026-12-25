@@ -382,10 +382,15 @@ if (!SECRET_KEY) {
   process.exit(1);
 }
 
-app.listen(port, () => {
-  console.log(`Server running on http://localhost:${port}`);
-  db.promise()
-    .query("SELECT 1")
-    .then(() => console.log("Connected to database"))
-    .catch((error) => console.error("Database connection failed:", error.code || error.message));
-});
+// בבדיקות האוטומטיות טוענים את app בלי לפתוח את הפורט
+if (require.main === module) {
+  app.listen(port, () => {
+    console.log(`Server running on http://localhost:${port}`);
+    db.promise()
+      .query("SELECT 1")
+      .then(() => console.log("Connected to database"))
+      .catch((error) => console.error("Database connection failed:", error.code || error.message));
+  });
+}
+
+module.exports = app;

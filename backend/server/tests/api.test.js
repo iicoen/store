@@ -1,0 +1,173 @@
+// בדיקות של ה-API מול מסד נתונים. הן מוחקות נתונים!
+// לכן הן רצות רק מול מסד ששמו מסתיים ב-_test, ואחרת מדלגות.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const testDb = process.env.TEST_DB_NAME || "";
+const enabled = testDb.endsWith("_test");
+
+test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו מסתיים ב-_test" }, async (t) => {
+  process.env.DB_NAME = testDb;
+  process.env.SECRET_KEY = "test-secret";
+  process.env.ADMIN_EMAIL = "admin@example.com";
+  process.env.AUTH_RATE_LIMIT = "1000";
+  process.env.EMAIL_USER = "";
+  process.env.EMAIL_PASS = "";
+
+  const db = require("../config/database");
+  const app = require("../server");
+  const [[{ name }]] = await db.promise().query("SELECT DATABASE() AS name");
+  assert.equal(name, testDb);
+
+  for (const table of ["cartitems", "invoiceitems", "invoices", "passwordresets", "users", "customers", "products", "categories"]) {
+    await db.promise().query(`DELETE FROM ${table}`);
+  }
+  const server = app.listen(0);
+  const base = `http://localhost:${server.address().port}`;
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+    db.end();
+  });
+
+  const call = async (method, path, { token, body } = {}) => {
+    const response = await fetch(base + path, {
+      method,
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const register = (email, identity_number) =>
+    call("POST", "/register", { body: { first_name: "בדיקה", last_name: "לקוח", identity_number, email, password: "Test1234" } });
+  const login = async (identifier) => (await call("POST", "/login", { body: { identifier, password: "Test1234" } })).body.token;
+  const stockOf = async (id) => (await call("GET", "/api/products")).body.find((p) => p.product_id === id).quantity_in_stock;
+
+  assert.equal((await register("a@example.com", "111111118")).status, 201);
+  assert.equal((await register("b@example.com", "222222226")).status, 201);
+  assert.equal((await register("admin@example.com", "333333334")).status, 201);
+  const a = await login("a@example.com");
+  const b = await login("222222226");
+  const admin = (await call("POST", "/api/admin/login", { body: { email: "admin@example.com", password: "Test1234" } })).body.token;
+
+  await t.test("בקשות בלי סיסמה לא מפילות את השרת", async () => {
+    assert.equal((await call("POST", "/login", { body: { identifier: "a@example.com" } })).status, 400);
+    assert.equal((await call("POST", "/login", { body: { identifier: "a@example.com", password: 5 } })).status, 400);
+    assert.equal((await call("POST", "/register", { body: { email: "x@example.com" } })).status, 400);
+    assert.equal((await call("POST", "/api/reset-password/abc", { body: {} })).status, 400);
+    assert.equal((await call("POST", "/api/admin/login", { body: { email: "admin@example.com" } })).status, 400);
+    assert.equal((await call("GET", "/api/products")).status, 200);
+  });
+
+  await t.test("הרשמה כפולה נדחית", async () => {
+    assert.equal((await register("a@example.com", "999999998")).status, 409);
+    assert.equal((await register("z@example.com", "111111118")).status, 409);
+  });
+
+  let productId;
+  await t.test("מנהל: קטגוריה ומוצר עם תמונה וכמות מומלצת", async () => {
+    assert.equal((await call("POST", "/api/admin/categories", { token: a, body: { category_name: "ספרים" } })).status, 403);
+    assert.equal((await call("POST", "/api/admin/categories", { token: admin, body: { category_name: "ספרים" } })).status, 201);
+    assert.equal((await call("POST", "/api/admin/categories", { token: admin, body: { category_name: "ספרים" } })).status, 409);
+    const product = { name: "ספר", price: "19.90", quantity: "50", image_url: "https://example.com/a.png", recommended_quantity: 60 };
+    assert.equal((await call("POST", "/api/admin/products", { token: admin, body: product })).status, 201);
+    assert.equal((await call("POST", "/api/admin/products", { token: admin, body: { ...product, price: "-1" } })).status, 400);
+    const saved = (await call("GET", "/api/products")).body[0];
+    productId = saved.product_id;
+    assert.equal(saved.image_url, product.image_url);
+    assert.equal(saved.recommended_quantity, 60);
+  });
+
+  await t.test("כמות לא תקינה נדחית", async () => {
+    for (const quantity of [-5, 0, 1.5, "abc", undefined]) {
+      assert.equal((await call("POST", "/updateCart", { token: a, body: { product_id: productId, quantity } })).status, 400);
+      assert.equal((await call("PUT", "/api/updateCartItem", { token: a, body: { product_id: productId, quantity } })).status, 400);
+    }
+  });
+
+  let invoiceId;
+  await t.test("הזמנה: סכום, מלאי וריקון הסל", async () => {
+    await call("POST", "/updateCart", { token: a, body: { product_id: productId, quantity: 3 } });
+    const order = await call("POST", "/api/checkout", { token: a });
+    assert.equal(order.body.success, true);
+    invoiceId = order.body.invoiceId;
+    const { invoices } = (await call("GET", "/api/invoices", { token: a })).body;
+    assert.equal(invoices[0].total_amount, "59.70");
+    assert.equal(await stockOf(productId), 47);
+    assert.equal((await call("GET", "/api/cart", { token: a })).body.cartItems.length, 0);
+    assert.equal((await call("POST", "/api/checkout", { token: a })).status, 400);
+  });
+
+  await t.test("לקוח רואה רק חשבוניות שלו", async () => {
+    assert.equal((await call("GET", `/api/invoice/${invoiceId}/items`, { token: a })).status, 200);
+    assert.equal((await call("GET", `/api/invoice/${invoiceId}/items`, { token: b })).status, 404);
+    assert.equal((await call("GET", "/api/cart", { token: admin })).status, 403);
+  });
+
+  await t.test("הזמנות במקביל לא מפריעות זו לזו", async () => {
+    await call("POST", "/updateCart", { token: b, body: { product_id: productId, quantity: 9999 } });
+    for (let i = 0; i < 10; i++) {
+      await call("POST", "/updateCart", { token: a, body: { product_id: productId, quantity: 1 } });
+      const [ok, fail] = await Promise.all([
+        call("POST", "/api/checkout", { token: a }),
+        call("POST", "/api/checkout", { token: b }),
+      ]);
+      assert.equal(ok.status, 200);
+      assert.equal(fail.status, 409);
+      const { invoices } = (await call("GET", "/api/invoices", { token: a })).body;
+      assert.ok(invoices.some((invoice) => invoice.invoice_id === ok.body.invoiceId));
+    }
+    assert.equal(await stockOf(productId), 37);
+  });
+
+  await t.test("שני לקוחות לא קונים את אותו פריט אחרון", async () => {
+    await db.promise().query("UPDATE products SET quantity_in_stock = 1 WHERE product_id = ?", [productId]);
+    await call("PUT", "/api/updateCartItem", { token: b, body: { product_id: productId, quantity: 1 } });
+    await call("POST", "/updateCart", { token: a, body: { product_id: productId, quantity: 1 } });
+    const results = await Promise.all([a, b].map((token) => call("POST", "/api/checkout", { token })));
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    assert.equal(await stockOf(productId), 0);
+  });
+
+  await t.test("מנהל: ביטול הזמנה מחזיר מלאי פעם אחת", async () => {
+    const url = `/api/admin/orders/${invoiceId}/status`;
+    assert.equal((await call("PUT", url, { token: a, body: { status: "Paid" } })).status, 403);
+    assert.equal((await call("PUT", url, { token: admin, body: { status: "Paid" } })).status, 200);
+    assert.equal((await call("PUT", url, { token: admin, body: { status: "Canceled" } })).status, 200);
+    assert.equal((await call("PUT", url, { token: admin, body: { status: "Canceled" } })).status, 200);
+    assert.equal((await call("PUT", url, { token: admin, body: { status: "Paid" } })).status, 409);
+    assert.equal(await stockOf(productId), 3);
+  });
+
+  await t.test("מנהל: דוחות לא סופרים הזמנות שבוטלו", async () => {
+    const { summary, topProducts, lowStock } = (await call("GET", "/api/admin/reports", { token: admin })).body;
+    assert.equal(summary.orders_count, 11);
+    assert.equal(summary.canceled_count, 1);
+    assert.equal(Number(topProducts[0].units_sold), 11);
+    assert.equal(lowStock.length, 1);
+  });
+
+  await t.test("מנהל: מחיקה של מוצר או לקוח שיש להם הזמנות נחסמת בהודעה ברורה", async () => {
+    const product = await call("DELETE", `/api/admin/products/${productId}`, { token: admin });
+    assert.equal(product.status, 409);
+    assert.match(product.body.message, /שכבר נמכר/);
+    const customer = (await call("GET", "/api/admin/customers", { token: admin })).body.find((c) => c.email === "a@example.com");
+    assert.equal((await call("DELETE", `/api/admin/customers/${customer.customer_id}`, { token: admin })).status, 409);
+  });
+
+  await t.test("לקוח שהמנהל הוסיף יכול לקבוע סיסמה בקישור האיפוס", async () => {
+    const customer = { first_name: "חדש", last_name: "לקוח", email: "new@example.com", identity_number: "" };
+    assert.equal((await call("POST", "/api/admin/customers", { token: admin, body: customer })).status, 201);
+    await db.promise().query("INSERT INTO passwordresets (email, token) VALUES ('new@example.com', 'tok')");
+    assert.equal((await call("POST", "/api/reset-password/tok", { body: { password: "Test1234" } })).status, 200);
+    assert.equal((await call("POST", "/api/reset-password/tok", { body: { password: "Test1234" } })).status, 400);
+    assert.ok(await login("new@example.com"));
+  });
+
+  await t.test("תוקף כרטיס", async () => {
+    const pay = (expiryDate) =>
+      call("POST", "/api/validatePayment", { token: a, body: { creditCardNumber: "1234123412341234", cardOwnerId: "111111118", expiryDate } });
+    assert.equal((await pay("12/99")).status, 200);
+    for (const bad of ["00/99", "13/99", "01/20", "", undefined]) assert.equal((await pay(bad)).status, 400);
+  });
+});
