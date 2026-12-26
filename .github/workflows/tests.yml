@@ -35,6 +35,8 @@ jobs:
         run: |
           mysql -h 127.0.0.1 -uroot -p"$DB_PASSWORD" store_test < database/schema.sql
           mysql -h 127.0.0.1 -uroot -p"$DB_PASSWORD" store_test < database/seed.sql
+          # מנקה את זיכרון הסיסמאות של MySQL, כדי לבדוק חיבור ראשון כמו אחרי הפעלת המחשב
+          mysql -h 127.0.0.1 -uroot -p"$DB_PASSWORD" -e "FLUSH PRIVILEGES"
       - run: npm ci
         working-directory: backend/server
       - run: npm test
