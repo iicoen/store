@@ -7,11 +7,13 @@ const PDFDocument = require("pdfkit");
 const moment = require("moment");
 const { authenticateToken } = require("../middlewares/auth");
 const { isValidIsraeliId } = require("../middlewares/isValidIsraeliId");
+const { writeHebrew } = require("../utils/hebrewPdf");
 const db = require("../config/database");
 
 function resolveInvoiceFontPath() {
   const candidates = [
     process.env.INVOICE_FONT_PATH,
+    path.join(__dirname, "../assets/fonts/Rubik-Regular.ttf"),
     path.join(__dirname, "../fonts/Rubik-Italic-VariableFont_wght.ttf"),
     path.join(process.cwd(), "fonts/Rubik-Italic-VariableFont_wght.ttf"),
     path.join(process.cwd(), "backend/server/fonts/Rubik-Italic-VariableFont_wght.ttf"),
@@ -35,21 +37,27 @@ async function createInvoicePdf({ invoiceId, items, totalAmount }) {
     doc.on("error", reject);
 
     doc.registerFont("hebrew", fontPath);
-    doc.font("hebrew").fontSize(20).text("חשבונית מס", { align: "center" });
+    doc.font("hebrew").fontSize(20);
+    writeHebrew(doc, "חשבונית מס", { align: "center" });
     doc.moveDown();
-    doc.fontSize(12).text(`מספר חשבונית: ${invoiceId}`, { align: "right" });
-    doc.text(`תאריך: ${moment().format("YYYY-MM-DD HH:mm:ss")}`, { align: "right" });
+    doc.fontSize(12);
+    writeHebrew(doc, `מספר חשבונית: ${invoiceId}`);
+    writeHebrew(doc, `תאריך: ${moment().format("DD/MM/YYYY HH:mm")}`);
     doc.moveDown();
-    doc.fontSize(14).text("מוצרים", { align: "center", underline: true });
+    doc.fontSize(14);
+    writeHebrew(doc, "מוצרים", { align: "center" });
     doc.moveDown();
 
+    doc.fontSize(12);
     items.forEach((item, index) => {
-      const line = `${index + 1}. ${item.product_name} - ${item.price} ש"ח x ${item.quantity} = ${item.price * item.quantity} ש"ח`;
-      doc.fontSize(12).text(line.split(" ").reverse().join(" "), { align: "right" });
+      const price = Number(item.price);
+      const lineTotal = (price * item.quantity).toFixed(2);
+      writeHebrew(doc, `${index + 1}. ${item.product_name} - ${item.quantity} יחידות, ${price.toFixed(2)} ש"ח ליחידה, סה"כ ${lineTotal} ש"ח`);
     });
 
     doc.moveDown();
-    doc.fontSize(16).text(`סך הכל לתשלום: ${totalAmount} ש"ח`.split(" ").reverse().join(" "), { align: "right" });
+    doc.fontSize(16);
+    writeHebrew(doc, `סך הכל לתשלום: ${Number(totalAmount).toFixed(2)} ש"ח`);
     doc.end();
   });
 }
@@ -76,113 +84,132 @@ async function sendInvoiceEmail({ invoiceId, items, totalAmount, customerEmail }
       <p>שלום,</p>
       <p>מצורפת חשבונית מס עבור הרכישה שלך.</p>
       <p><strong>מספר חשבונית:</strong> ${invoiceId}</p>
-      <p>סך הכל לתשלום: <strong>${totalAmount} ש"ח</strong></p>
+      <p>סך הכל לתשלום: <strong>${Number(totalAmount).toFixed(2)} ש"ח</strong></p>
       <p>תודה על הקנייה!</p>
     </div>`,
     attachments: [{ filename: `invoice_${invoiceId}.pdf`, content: pdfBuffer }],
   });
 }
 
-router.post("/checkout", authenticateToken, async (req, res) => {
-  const customerId = req.user.userId;
-  const connection = db.promise();
-  let transactionStarted = false;
+// שגיאה שהלקוח צריך לראות (סל ריק, חסר במלאי) ולא תקלה בשרת
+class CheckoutError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
 
+// שומר את ההזמנה: חשבונית, פריטים, הורדת מלאי וריקון הסל, הכול בטרנזקציה אחת
+async function saveOrder(connection, customerId) {
+  // FOR UPDATE נועל את השורות, כדי ששני לקוחות לא יקנו את אותו פריט אחרון
+  const [items] = await connection.query(
+    `SELECT cartitems.product_id, cartitems.quantity, products.product_name, products.price, products.quantity_in_stock
+     FROM cartitems
+     JOIN products ON products.product_id = cartitems.product_id
+     WHERE cartitems.customer_id = ?
+     ORDER BY cartitems.product_id
+     FOR UPDATE`,
+    [customerId]
+  );
+
+  if (items.length === 0) {
+    throw new CheckoutError(400, "העגלה ריקה");
+  }
+  // הגנה נוספת, למקרה שכמות לא תקינה כבר שמורה בעגלה
+  if (items.some((item) => item.quantity < 1)) {
+    throw new CheckoutError(400, "יש בסל כמות לא תקינה. עדכן את הסל ונסה שוב.");
+  }
+  const outOfStock = items.find((item) => item.quantity > item.quantity_in_stock);
+  if (outOfStock) {
+    throw new CheckoutError(409, `אין מספיק מלאי עבור ${outOfStock.product_name}`);
+  }
+
+  // המחיר נלקח מהמסד ולא מהדפדפן. החישוב באגורות מונע שגיאות עיגול
+  const totalAmount = items.reduce((sum, item) => sum + Math.round(Number(item.price) * 100) * item.quantity, 0) / 100;
+  const [invoiceResult] = await connection.query(
+    "INSERT INTO invoices (customer_id, total_amount, payment_status) VALUES (?, ?, 'Pending')",
+    [customerId, totalAmount]
+  );
+  const invoiceId = invoiceResult.insertId;
+
+  for (const item of items) {
+    await connection.query(
+      "INSERT INTO invoiceitems (invoice_id, product_id, quantity, unit_price) VALUES (?, ?, ?, ?)",
+      [invoiceId, item.product_id, item.quantity, item.price]
+    );
+    await connection.query(
+      "UPDATE products SET quantity_in_stock = quantity_in_stock - ? WHERE product_id = ?",
+      [item.quantity, item.product_id]
+    );
+  }
+
+  await connection.query("DELETE FROM cartitems WHERE customer_id = ?", [customerId]);
+  return { invoiceId, items, totalAmount };
+}
+
+// אם שתי הזמנות ננעלו זו על זו, המסד מבטל אחת מהן ואפשר פשוט לנסות שוב
+async function saveOrderWithRetry(customerId, attemptsLeft = 3) {
   try {
-    await connection.beginTransaction();
-    transactionStarted = true;
-
-    const [items] = await connection.query(
-      `SELECT cartitems.product_id, cartitems.quantity, products.product_name, products.price, products.quantity_in_stock
-       FROM cartitems
-       JOIN products ON products.product_id = cartitems.product_id
-       WHERE cartitems.customer_id = ?
-       FOR UPDATE`,
-      [customerId]
-    );
-
-    if (items.length === 0) {
-      await connection.rollback();
-      return res.status(400).json({ success: false, message: "העגלה ריקה" });
-    }
-
-    const outOfStock = items.find((item) => item.quantity > item.quantity_in_stock);
-    if (outOfStock) {
-      await connection.rollback();
-      return res.status(409).json({
-        success: false,
-        message: `אין מספיק מלאי עבור ${outOfStock.product_name}`,
-      });
-    }
-
-    const totalAmount = items.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0);
-    const [invoiceResult] = await connection.query(
-      "INSERT INTO invoices (customer_id, total_amount, payment_status) VALUES (?, ?, 'Pending')",
-      [customerId, totalAmount]
-    );
-    const invoiceId = invoiceResult.insertId;
-
-    for (const item of items) {
-      await connection.query(
-        "INSERT INTO invoiceitems (invoice_id, product_id, quantity, unit_price) VALUES (?, ?, ?, ?)",
-        [invoiceId, item.product_id, item.quantity, item.price]
-      );
-      const [stockResult] = await connection.query(
-        "UPDATE products SET quantity_in_stock = quantity_in_stock - ? WHERE product_id = ? AND quantity_in_stock >= ?",
-        [item.quantity, item.product_id, item.quantity]
-      );
-      if (stockResult.affectedRows !== 1) {
-        throw new Error(`Stock update failed for product ${item.product_id}`);
-      }
-    }
-
-    await connection.query("DELETE FROM cartitems WHERE customer_id = ?", [customerId]);
-    await connection.commit();
-    transactionStarted = false;
-
-    let emailSent = true;
-    let emailWarning = null;
-    try {
-      await sendInvoiceEmail({ invoiceId, items, totalAmount, customerEmail: req.user.email });
-    } catch (emailError) {
-      emailSent = false;
-      emailWarning = emailError.code || "INVOICE_EMAIL_FAILED";
-      console.error("Invoice email failed:", emailError);
-    }
-
-    return res.json({
-      success: true,
-      invoiceId,
-      emailSent,
-      ...(emailWarning ? { warning: emailWarning } : {}),
-      message: emailSent
-        ? "הזמנה בוצעה בהצלחה!"
-        : "ההזמנה נשמרה, אך שליחת חשבונית במייל נכשלה",
-    });
+    return await db.withTransaction((connection) => saveOrder(connection, customerId));
   } catch (error) {
-    if (transactionStarted) {
-      try { await connection.rollback(); } catch (_) {}
+    if (error.code === "ER_LOCK_DEADLOCK" && attemptsLeft > 1) {
+      return saveOrderWithRetry(customerId, attemptsLeft - 1);
+    }
+    throw error;
+  }
+}
+
+router.post("/checkout", authenticateToken, async (req, res) => {
+  let order;
+  try {
+    order = await saveOrderWithRetry(req.user.userId);
+  } catch (error) {
+    if (error instanceof CheckoutError) {
+      return res.status(error.status).json({ success: false, message: error.message });
     }
     console.error("Checkout failed:", error);
     return res.status(500).json({ success: false, message: "ההזמנה נכשלה ולא נשמרה" });
   }
+
+  // המייל נשלח אחרי השמירה, ולכן תקלה במייל לא מבטלת את ההזמנה
+  let emailWarning = null;
+  try {
+    await sendInvoiceEmail({ ...order, customerEmail: req.user.email });
+  } catch (emailError) {
+    emailWarning = emailError.code || "INVOICE_EMAIL_FAILED";
+    console.error("Invoice email failed:", emailWarning, emailError.message);
+  }
+
+  const emailSent = emailWarning === null;
+  return res.json({
+    success: true,
+    invoiceId: order.invoiceId,
+    emailSent,
+    ...(emailWarning ? { warning: emailWarning } : {}),
+    message: emailSent
+      ? "הזמנה בוצעה בהצלחה!"
+      : "ההזמנה נשמרה, אך שליחת חשבונית במייל נכשלה",
+  });
 });
 
-router.post("/validatePayment", (req, res) => {
-  const { creditCardNumber, expiryDate, cardOwnerId } = req.body;
-  if (!isValidIsraeliId(cardOwnerId)) {
+// בדיקת פורמט בלבד. זה תשלום הדגמה: הכרטיס לא נשמר ולא מחויב
+router.post("/validatePayment", authenticateToken, (req, res) => {
+  const creditCardNumber = String(req.body.creditCardNumber ?? "");
+  const cardOwnerId = String(req.body.cardOwnerId ?? "");
+  const expiry = /^(0[1-9]|1[0-2])\/(\d{2})$/.exec(String(req.body.expiryDate ?? ""));
+
+  if (!/^[0-9]{9}$/.test(cardOwnerId) || !isValidIsraeliId(cardOwnerId)) {
     return res.status(400).json({ success: false, message: "תעודת הזהות אינה תקינה" });
   }
-  const isValidCreditCard = /^[0-9]{16}$/.test(creditCardNumber);
-  const isValidId = /^[0-9]{9}$/.test(cardOwnerId);
-  const [month, year] = String(expiryDate || "").split("/").map(Number);
-  const currentYear = new Date().getFullYear() % 100;
-  const currentMonth = new Date().getMonth() + 1;
-  const isValidExpiry = year > currentYear || (year === currentYear && month >= currentMonth);
-  if (!isValidCreditCard || !isValidId || !isValidExpiry || month > 12) {
+
+  const now = new Date();
+  const currentMonths = (now.getFullYear() % 100) * 12 + now.getMonth() + 1;
+  const isValidExpiry = expiry !== null && Number(expiry[2]) * 12 + Number(expiry[1]) >= currentMonths;
+  if (!/^[0-9]{16}$/.test(creditCardNumber) || !isValidExpiry) {
     return res.status(400).json({ success: false, message: "פרטי התשלום אינם תקינים" });
   }
   return res.status(200).json({ success: true, message: "פרטי התשלום תקינים" });
 });
 
 module.exports = router;
+module.exports.createInvoicePdf = createInvoicePdf;

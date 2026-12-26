@@ -71,10 +71,12 @@ const ProductManagement = () => {
       setOpenModal(false);
     } catch (error) {
       console.error("Error updating product", error);
+      alert(error.response?.data?.message || "שגיאה בעדכון המוצר");
     }
   };
 
   const deleteProduct = async (productId) => {
+    if (!window.confirm("למחוק את המוצר? אי אפשר לשחזר אותו.")) return;
     const token = localStorage.getItem("adminToken");
     try {
       await axios.delete(`${apiUrl}/api/admin/products/${productId}`, {
@@ -84,6 +86,7 @@ const ProductManagement = () => {
       setOpenModal(false);
     } catch (error) {
       console.error("Error deleting product", error);
+      alert(error.response?.data?.message || "שגיאה במחיקת המוצר");
     }
   };
 
@@ -104,6 +107,7 @@ const ProductManagement = () => {
       setOpenAddModal(false);
     } catch (error) {
       console.error("Error adding product", error);
+      alert(error.response?.data?.message || "שגיאה בהוספת המוצר");
     }
   };
 
@@ -150,7 +154,6 @@ const ProductManagement = () => {
         {filteredProducts.map((product) => (
           <Grid item xs={12} sm={6} md={4} key={product.product_id}>
             <Card>
-              {/* <Card style={{ width: "200px", height: "150px" }}> */}
               <CardContent>
                 <Typography variant="h6">{product.product_name}</Typography>
                 <Typography>מחיר: {product.price} ₪</Typography>
@@ -175,8 +178,11 @@ const ProductManagement = () => {
             background: "white",
             padding: "20px",
             margin: "auto",
-            marginTop: "10%",
+            marginTop: "5vh",
             width: "40%",
+            minWidth: "min(90%, 400px)",
+            maxHeight: "90vh",
+            overflowY: "auto",
             borderRadius: "8px",
           }}
         >
@@ -225,22 +231,6 @@ const ProductManagement = () => {
               />
             </Grid>
             <Grid item xs={12}>
-              {/* <TextField
-                select
-                fullWidth
-                label="קטגוריה"
-                value={newProduct.category_id}
-                onChange={(e) =>
-                  setNewProduct({ ...newProduct, category_id: e.target.value })
-                }
-              >
-                <option value="">בחר קטגוריה</option>
-                {categories.map((category) => (
-                  <option key={category.category_id} value={category.category_id}>
-                    {category.category_name}
-                  </option>
-                ))}
-              </TextField> */}
 
               <Autocomplete
                 options={categories}
@@ -275,8 +265,11 @@ const ProductManagement = () => {
             background: "white",
             padding: "20px",
             margin: "auto",
-            marginTop: "10%",
+            marginTop: "5vh",
             width: "40%",
+            minWidth: "min(90%, 400px)",
+            maxHeight: "90vh",
+            overflowY: "auto",
             borderRadius: "8px",
             direction: "rtl", // הוספת כיוון מימין לשמאל
             textAlign: "right", // יישור הטקסט לימין
@@ -316,9 +309,20 @@ const ProductManagement = () => {
                   <TextField
                     label="תיאור מוצר"
                     fullWidth
-                    value={editProduct.description}
+                    value={editProduct.description || ""}
                     onChange={(e) =>
                       setEditProduct({...editProduct, description: e.target.value,})}/>
+                </Grid>
+                <Grid item xs={12}>
+                  <Autocomplete
+                    options={categories}
+                    getOptionLabel={(option) => option.category_name}
+                    value={categories.find((c) => c.category_id === editProduct.category_id) || null}
+                    onChange={(event, newValue) =>
+                      setEditProduct({ ...editProduct, category_id: newValue?.category_id || null })
+                    }
+                    renderInput={(params) => <TextField {...params} label="קטגוריה" fullWidth />}
+                  />
                 </Grid>
                 <Grid item xs={12}>
                   <TextField
@@ -337,7 +341,7 @@ const ProductManagement = () => {
                 <Grid item xs={12}>
                   <TextField
                     label="קישור לתמונה"
-                    type="number" fullWidth value={editProduct.image_url}
+                    type="url" fullWidth value={editProduct.image_url || ""}
                     onChange={(e) =>
                       setEditProduct({...editProduct, image_url: e.target.value,})}/>
                 </Grid>
@@ -349,22 +353,6 @@ const ProductManagement = () => {
 
 
 
-              {/* <Button
-                variant="contained"
-                color="primary"
-                onClick={saveProduct}
-                style={{ marginTop: "20px" }}
-              >
-                שמור
-              </Button>
-              <Button
-                variant="contained"
-                color="secondary"
-                onClick={() => deleteProduct(editProduct.product_id)}
-                style={{ marginTop: "10px", marginLeft: "10px" }}
-              >
-                מחק
-              </Button> */}
 
               <Grid
                 container

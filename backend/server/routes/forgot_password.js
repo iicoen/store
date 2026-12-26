@@ -6,6 +6,11 @@ const { authDebug, maskEmail } = require("../utils/authDebug");
 const { sanitizeEmailInput } = require("../utils/normalizeEmail");
 
 const router = express.Router();
+
+// השם מגיע מההרשמה, ולכן לא מכניסים אותו למייל כ-HTML
+const escapeHtml = (text) =>
+  text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
 const GENERIC_MESSAGE = "אם קיים חשבון עם כתובת זו, נשלח אליה קישור לאיפוס סיסמה. בדוק גם בתיקיית הספאם.";
 
 router.post("/", async (req, res) => {
@@ -64,7 +69,7 @@ router.post("/", async (req, res) => {
       subject: "Password Reset",
       html: `<div style="font-family: Arial, sans-serif; direction: rtl; text-align: right; background-color: #f9f9f9; padding: 20px; border: 1px solid #ddd; border-radius: 5px;">
         <h2 style="color: #333;">איפוס סיסמה</h2>
-        <p style="font-size: 16px; color: #555;">שלום ${name},</p>
+        <p style="font-size: 16px; color: #555;">שלום ${escapeHtml(name)},</p>
         <p style="font-size: 16px; color: #555;">לחץ על הקישור הבא כדי לאפס את הסיסמה שלך:</p>
         <a href="${resetLink}" style="display: inline-block; background-color: #007BFF; color: #fff; text-decoration: none; padding: 10px 20px; border-radius: 5px; font-size: 16px;">אפס סיסמה</a>
         <p style="font-size: 14px; color: #aaa; margin-top: 20px;">הקישור תקף ל־60 דקות. אם לא ביקשת לאפס את הסיסמה שלך, התעלם ממייל זה.</p>

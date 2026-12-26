@@ -5,12 +5,10 @@ import apiUrl from "../config.js";
 import { useNavigate } from "react-router-dom";
 import useTokenExpirationWatcher from "../hooks/useTokenExpirationWatcher";
 
-export default function OrderPage(
-  // {cartItems, onOrderComplete}
-  { onOrderComplete }
-) {
+export default function OrderPage() {
   const [paymentMethod, setPaymentMethod] = useState("paypal");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [cartItems, setCartItems] = useState([]);
   const [creditCardNumber, setCreditCardNumber] = useState("");
   const [expiryDate, setExpiryDate] = useState("");
   const [cardOwnerId, setCardOwnerId] = useState("");
@@ -26,116 +24,48 @@ export default function OrderPage(
     }
   });
 
-  function isValidIsraeliId(id) {
-    let sum = 0;
-    for (let i = 0; i < 9; i++) {
-      let num = Number(id[i]) * ((i % 2) + 1); // כפל בסדר לסירוגין: 1 ו-2
-      if (num > 9) {
-        num -= 9; // אם התוצאה היא יותר מ-9, מחסרים 9
-      }
-      sum += num;
-    }
+  // סיכום ההזמנה, כדי שהלקוח יראה מה הוא מזמין לפני האישור
+  useEffect(() => {
+    if (!token) return;
+    fetch(`${apiUrl}/api/cart`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((response) => response.json())
+      .then((data) => setCartItems(data.cartItems || []))
+      .catch((error) => console.error("Error loading cart:", error));
+  }, [token]);
 
-    // המספר תקין אם סכום הספרות מתחלק ב-10
-    return sum % 10 === 0;
-  }
-
-  const validatePaymentDetails = (
-    creditCardNumber,
-    expiryDate,
-    cardOwnerId
-  ) => {
-    // בדיקת תקינות תעודת זהות
-    if (!isValidIsraeliId(cardOwnerId)) {
-      console.error("תעודת הזהות אינה תקינה");
-      return false;
-    }
-
-    const isValidCreditCard = /^[0-9]{16}$/.test(creditCardNumber);
-    const isValidId = /^[0-9]{9}$/.test(cardOwnerId);
-    const [month, year] = expiryDate.split("/").map(Number);
-    const currentYear = new Date().getFullYear() % 100;
-    const currentMonth = new Date().getMonth() + 1;
-    const isValidExpiry =
-      year > currentYear || (year === currentYear && month >= currentMonth);
-
-    return isValidCreditCard && isValidId && isValidExpiry && month <= 12;
-  };
+  const total = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   const handleOrder = async () => {
     setIsProcessing(true);
 
-    const cartResponse = await fetch(`${apiUrl}/api/cart`, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const { cartItems } = await cartResponse.json();
-    if (!cartResponse.ok) {
-      alert("שגיאה בשליפת פרטי העגלה");
-      return;
-    }
-
-    // אם העגלה ריקה, אבל לא אמורים להגיע לכאן אמורים לרפרש קודם
-    if (cartItems.length < 1) {
-      alert("העגלה ריקה.");
-      navigate("/online");
-      return;
-    }
-
     try {
-      if (
-        paymentMethod === "saved" &&
-        !validatePaymentDetails(creditCardNumber, expiryDate, cardOwnerId)
-      ) {
-        alert(
-          "פרטי התשלום אינם תקינים. בדוק את מספר הכרטיס, התוקף או מספר הזהות."
-        );
-        return;
-      }
-
-      if (paymentMethod === "saved") {
-        try {
-          const paymentResponse = await fetch(`${apiUrl}/api/validatePayment`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              creditCardNumber,
-              expiryDate,
-              cardOwnerId,
-            }),
-          });
-
-          const validationResult = await paymentResponse.json();
-
-          if (!validationResult.success) {
-            alert("פרטי התשלום אינם תקינים: " + validationResult.message);
-            return;
-          }
-        } catch (error) {
-          console.error("Error validating payment details:", error);
-          alert("שגיאה באימות פרטי התשלום. נסה שוב.");
+      // בדיקת פרטי הכרטיס נעשית בשרת, כדי שהכללים יהיו כתובים במקום אחד
+      if (paymentMethod === "card") {
+        const paymentResponse = await fetch(`${apiUrl}/api/validatePayment`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ creditCardNumber, expiryDate, cardOwnerId }),
+        });
+        const validationResult = await paymentResponse.json();
+        if (!validationResult.success) {
+          alert(validationResult.message || "פרטי התשלום אינם תקינים");
           return;
         }
       }
 
       const response = await fetch(`${apiUrl}/api/checkout`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ cartItems, paymentMethod }),
+        headers: { Authorization: `Bearer ${token}` },
       });
       const result = await response.json();
       if (result.success) {
-        // onOrderComplete();
-        alert("ההזמנה בוצעה בהצלחה!");
+        alert(result.message);
         navigate("/online");
       } else {
-        alert("אירעה שגיאה: " + result.message);
+        alert(result.message || "שגיאה בביצוע ההזמנה");
       }
     } catch (error) {
       console.error("Error processing order:", error);
@@ -148,15 +78,28 @@ export default function OrderPage(
   return (
     <div className="order-page">
       <h2>ביצוע הזמנה</h2>
+      {cartItems.length > 0 && (
+        <div className="order-summary">
+          {cartItems.map((item) => (
+            <div key={item.product_id}>
+              {item.product_name} - {item.quantity} יח', ₪{(item.price * item.quantity).toFixed(2)}
+            </div>
+          ))}
+          <strong>סה"כ לתשלום: ₪{total.toFixed(2)}</strong>
+        </div>
+      )}
+      <p className="payment-note">
+        תשלום הדגמה: לא מתבצע חיוב. אל תזינו פרטי כרטיס אמיתיים.
+      </p>
       <div>
         <label>
           <input
             type="radio"
-            value="saved"
-            checked={paymentMethod === "saved"}
-            onChange={() => setPaymentMethod("saved")}
+            value="card"
+            checked={paymentMethod === "card"}
+            onChange={() => setPaymentMethod("card")}
           />
-          שימוש בפרטי תשלום שמורים
+          כרטיס אשראי (הדגמה)
         </label>
         <label>
           <input
@@ -165,11 +108,11 @@ export default function OrderPage(
             checked={paymentMethod === "paypal"}
             onChange={() => setPaymentMethod("paypal")}
           />
-          תשלום באמצעות PayPal
+          PayPal (הדגמה)
         </label>
       </div>
       <div>
-        {paymentMethod === "saved" && (
+        {paymentMethod === "card" && (
           <div className="credit-card-form">
             <h3>פרטי כרטיס אשראי</h3>
             <label>
@@ -177,7 +120,7 @@ export default function OrderPage(
               <input
                 type="text"
                 maxLength="16"
-                placeholder="1234 1234 1234 1234"
+                placeholder="1234123412341234"
                 onChange={(e) => setCreditCardNumber(e.target.value)}
               />
             </label>

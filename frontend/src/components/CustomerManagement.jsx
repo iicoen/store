@@ -84,10 +84,12 @@ const CustomerManagement = () => {
       setOpenModal(false);
     } catch (error) {
       console.error("Error updating customer", error);
+      alert(error.response?.data?.message || "שגיאה בעדכון הלקוח");
     }
   };
 
   const deleteCustomer = async (customerId) => {
+    if (!window.confirm("למחוק את הלקוח? אי אפשר לשחזר אותו.")) return;
     const token = localStorage.getItem("adminToken");
     try {
       await axios.delete(`${apiUrl}/api/admin/customers/${customerId}`, 
@@ -96,6 +98,7 @@ const CustomerManagement = () => {
       setOpenModal(false);
     } catch (error) {
       console.error("Error deleting customer", error);
+      alert(error.response?.data?.message || "שגיאה במחיקת הלקוח");
     }
   };
 
@@ -118,6 +121,7 @@ const CustomerManagement = () => {
       setOpenAddModal(false);
     } catch (error) {
       console.error("Error adding customer", error);
+      alert(error.response?.data?.message || "שגיאה בהוספת הלקוח");
     }
   };
   const hiddenFields = ["customer_id", "created_at", "updated_at"]; // שדות להסתרה
@@ -169,8 +173,11 @@ const CustomerManagement = () => {
             background: "white",
             padding: "20px",
             margin: "auto",
-            marginTop: "10%",
+            marginTop: "5vh",
             width: "40%",
+            minWidth: "min(90%, 400px)",
+            maxHeight: "90vh",
+            overflowY: "auto",
             borderRadius: "8px",
           }}
         >
@@ -207,8 +214,11 @@ const CustomerManagement = () => {
       background: "white",
       padding: "20px",
       margin: "auto",
-      marginTop: "10%",
+      marginTop: "5vh",
       width: "40%",
+      minWidth: "min(90%, 400px)",
+      maxHeight: "90vh",
+      overflowY: "auto",
       borderRadius: "8px",
     }}
   >
@@ -223,7 +233,7 @@ const CustomerManagement = () => {
                 <TextField
                   label={fieldLabels[field] || field.replace("_", " ")}
                   fullWidth
-                  value={editCustomer[field]}
+                  value={editCustomer[field] || ""}
                   onChange={(e) =>
                     setEditCustomer({
                       ...editCustomer,

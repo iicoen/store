@@ -5,18 +5,18 @@ import apiUrl from "../config.js";
 const ForgotPassword = () => {
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
-  const token = localStorage.getItem("token");
+  const [isError, setIsError] = useState(false);
 
   const handleForgotPassword = async () => {
     try {
-      const response = await axios.post(`${apiUrl}/api/forgot-password`, { email },
-        {headers: {Authorization: `Bearer ${token}`} }
-      );
+      const response = await axios.post(`${apiUrl}/api/forgot-password`, { email });
 
+      setIsError(false);
       setMessage(response.data.message);
       
     } catch (error) {
-      setMessage("שגיאה: לא ניתן לשלוח מייל לאיפוס סיסמה");
+      setIsError(true);
+      setMessage(error.response?.data?.message || "שגיאה: לא ניתן לשלוח מייל לאיפוס סיסמה");
     }
   };
 
@@ -50,7 +50,7 @@ const ForgotPassword = () => {
       >
         שלח קישור לאיפוס סיסמה
       </button>
-      {message && <p style={{ marginTop: "10px", color: "green" }}>{message}</p>}
+      {message && <p style={{ marginTop: "10px", color: isError ? "red" : "green" }}>{message}</p>}
     </div>
   );
 };

@@ -3,6 +3,13 @@ import { useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
 import apiUrl from "../config.js";
 
+const getErrorMessage = (error) => {
+  const message = error.response?.data?.message;
+  if (message === "Invalid or expired token") return "הקישור לא תקין או שפג תוקפו. בקש קישור חדש.";
+  // הודעות בעברית מהשרת מוצגות כמו שהן
+  return /[א-ת]/.test(message || "") ? message : "שגיאה במהלך איפוס הסיסמה";
+};
+
 const ResetPassword = () => {
   const { token } = useParams(); // שליפת הטוקן מהנתיב
   const navigate = useNavigate();
@@ -52,7 +59,7 @@ const ResetPassword = () => {
         setIsSubmitting(false);
       }
     } catch (error) {
-      setMessage("שגיאה במהלך איפוס הסיסמה");
+      setMessage(getErrorMessage(error));
       setIsSubmitting(false);
     }
   };
@@ -107,7 +114,7 @@ const ResetPassword = () => {
           {isSuccess ? "הסיסמה עודכנה" : isSubmitting ? "מאפס סיסמה..." : "אפס סיסמה"}
         </button>
       </form>
-      {message && <p style={{ marginTop: "10px", color: "green" }}>{message}</p>}
+      {message && <p style={{ marginTop: "10px", color: isSuccess ? "green" : "red" }}>{message}</p>}
     </div>
   );
 };
