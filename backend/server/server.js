@@ -22,7 +22,7 @@ app.use(express.json());
 // בענן השרת יושב מאחורי proxy, וצריך להגדיר TRUST_PROXY=1 כדי לזהות את כתובת הלקוח
 if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY));
 
-app.use(["/login", "/api/admin/login"], createAuthLimiter());
+app.use(["/login", "/api/admin/login", "/api/admin/verify-link"], createAuthLimiter());
 app.use("/register", createAuthLimiter());
 app.use(["/api/forgot-password", "/api/reset-password"], createAuthLimiter());
 

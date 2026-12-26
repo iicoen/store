@@ -13,6 +13,7 @@ const LoginPage = () => {
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
   const [adminError, setAdminError] = useState("");
+  const [adminMessage, setAdminMessage] = useState("");
   const navigate = useNavigate();
 
   const toggleForm = () => setIsLogin((prev) => !prev);
@@ -20,11 +21,18 @@ const LoginPage = () => {
   const loginAdmin = async (e) => {
     e.preventDefault();
     setAdminError("");
+    setAdminMessage("");
     try {
       const response = await axios.post(`${apiUrl}/api/admin/login`, {
         email: adminEmail,
         password: adminPassword,
+        deviceToken: localStorage.getItem("adminDevice"),
       });
+      // דפדפן חדש: השרת שלח קישור למייל, והכניסה תושלם ממנו
+      if (!response.data.token) {
+        setAdminMessage(response.data.message);
+        return;
+      }
       const token = response.data.token;
       localStorage.setItem("adminToken", token);
       navigate("/adminPanel");
@@ -108,6 +116,11 @@ const LoginPage = () => {
             >
               התחבר כמנהל
             </Button>
+            {adminMessage && (
+              <Typography color="green" mt={1}>
+                {adminMessage}
+              </Typography>
+            )}
             {adminError && (
               <Typography color="error" mt={2}>
                 {adminError}

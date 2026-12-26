@@ -11,7 +11,7 @@ A full-stack online store built as a final project with React, Node.js, Express,
 - Checkout flow with payment-details validation
 - Invoice persistence, PDF invoice generation, and invoice delivery by email
 - Previous invoice history and invoice item details
-- Admin area for managing products, customers, orders, categories, and reports, protected by regular user authentication and an `ADMIN_EMAIL` allowlist
+- Admin area for managing products, customers, orders, categories, and reports, protected by a password, an `ADMIN_EMAIL` allowlist, and an email confirmation link on each new browser
 
 Payment is a demo: no charge is made and card details are not stored. Card details are only checked for format, Israeli ID, and expiry. Orders are saved as `Pending`, and the admin can mark them as paid or cancel them. Canceling returns the items to stock. An inactive PayPal starting point for a future version is preserved in `backend/server/payments/paypal.skeleton.js`; it is not imported by the server or checkout route.
 
@@ -78,7 +78,7 @@ Backend (`backend/server/process.env`):
 - `SECRET_KEY`
 - `EMAIL_USER`
 - `EMAIL_PASS`
-- `ADMIN_EMAIL` — email of the single admin user. Register in the store with this email first, then use the same email and password in the admin login.
+- `ADMIN_EMAIL` — email of the single admin user. Register in the store with this email first, then use the same email and password in the admin login. On a new browser, a confirmation link is sent to this address; open it in that browser. The browser is then trusted for 30 days. This requires working `EMAIL_USER`, `EMAIL_PASS`, and `FRONTEND_URL` values.
 - `FRONTEND_URL` — public frontend URL used in password-reset emails.
 - `CORS_ORIGIN` — allowed frontend origin, or a comma-separated list of origins.
 - `PORT` — backend port. Cloud platforms usually provide this automatically.

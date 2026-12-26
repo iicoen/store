@@ -4,6 +4,7 @@ const router = express.Router();
 const db = require('../config/database');
 const { normalizeEmail, sanitizeEmailInput } = require('../utils/normalizeEmail');
 const { isNonEmptyString } = require('../utils/validation');
+const { sendAdminLink, consumeAdminLink } = require('../utils/adminLinks');
 
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
@@ -13,7 +14,22 @@ require('dotenv').config({ path: path.join(__dirname, '../process.env') });
 
 const SECRET_KEY = process.env.SECRET_KEY;
 
-// כניסת מנהל: משתמש רגיל שהמייל שלו מוגדר כמנהל ב-ADMIN_EMAIL
+function createAdminToken(admin) {
+  return jwt.sign({ role: "admin", ...admin }, SECRET_KEY, { expiresIn: "1h" });
+}
+
+// דפדפן שאושר בקישור מהמייל מקבל אישור ל-30 יום. האישור לבדו לא נותן גישה, צריך גם סיסמה
+function isTrustedDevice(deviceToken, email) {
+  try {
+    const device = jwt.verify(deviceToken, SECRET_KEY);
+    return device.purpose === "admin-device" && device.email === email;
+  } catch {
+    return false;
+  }
+}
+
+// כניסת מנהל: משתמש שהמייל שלו מוגדר ב-ADMIN_EMAIL.
+// בדפדפן חדש צריך גם ללחוץ על קישור שנשלח למייל, וכך רק בעל התיבה יכול להיכנס
 router.post("/login", async (req, res) => {
   const email = normalizeEmail(req.body?.email);
   const password = req.body?.password;
@@ -46,22 +62,34 @@ router.post("/login", async (req, res) => {
       return res.status(401).json({ error: "Invalid credentials" });
     }
 
-    const token = jwt.sign(
-      {
-        role: "admin",
-        user_id: user.user_id,
-        customer_id: user.customer_id,
-        email: user.email,
-      },
-      SECRET_KEY,
-      { expiresIn: "1h" }
-    );
+    const admin = { user_id: user.user_id, customer_id: user.customer_id, email };
 
-    return res.json({ token });
+    if (isTrustedDevice(req.body.deviceToken, email)) {
+      return res.json({ token: createAdminToken(admin) });
+    }
+
+    try {
+      await sendAdminLink(admin);
+    } catch (error) {
+      console.error("Admin link email failed:", error.code || error.message);
+      return res.status(503).json({ message: "לא ניתן לשלוח את קישור הכניסה למייל. בדוק את הגדרות המייל בשרת." });
+    }
+    return res.status(202).json({ message: "נשלח קישור כניסה למייל של המנהל. פתח אותו בדפדפן הזה." });
   } catch (error) {
     console.error("Admin login failed:", error);
     return res.status(500).json({ error: "Admin login failed" });
   }
+});
+
+router.post("/verify-link", (req, res) => {
+  const admin = consumeAdminLink(req.body?.code);
+  if (!admin || admin.email !== normalizeEmail(process.env.ADMIN_EMAIL)) {
+    return res.status(400).json({ message: "הקישור לא תקין או שפג תוקפו. היכנס שוב כדי לקבל קישור חדש." });
+  }
+  return res.json({
+    token: createAdminToken(admin),
+    deviceToken: jwt.sign({ purpose: "admin-device", email: admin.email }, SECRET_KEY, { expiresIn: "30d" }),
+  });
 });
 
 const authenticateAdmin = (req, res, next) => {

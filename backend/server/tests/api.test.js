@@ -48,7 +48,43 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
   assert.equal((await register("admin@example.com", "333333334")).status, 201);
   const a = await login("a@example.com");
   const b = await login("222222226");
-  const admin = (await call("POST", "/api/admin/login", { body: { email: "admin@example.com", password: "Test1234" } })).body.token;
+
+  // המיילים לא נשלחים באמת בבדיקות, אלא נשמרים כאן
+  const mails = [];
+  require("../utils/mailer").sendMail = async (mail) => mails.push(mail);
+  const adminLogin = (deviceToken) =>
+    call("POST", "/api/admin/login", { body: { email: "admin@example.com", password: "Test1234", deviceToken } });
+  let admin;
+
+  await t.test("כניסת מנהל דורשת קישור מהמייל בדפדפן חדש", async () => {
+    const first = await adminLogin();
+    assert.equal(first.status, 202);
+    assert.equal(first.body.token, undefined);
+    assert.equal(mails.length, 1);
+    assert.equal(mails[0].to, "admin@example.com");
+    assert.equal((await adminLogin("not-a-token")).status, 202);
+    assert.equal(mails.length, 1); // לא שולחים שוב באותה דקה
+
+    const code = /admin-verify\/([0-9a-f]{64})/.exec(mails[0].html)[1];
+    assert.equal((await call("POST", "/api/admin/verify-link", { body: { code: "wrong" } })).status, 400);
+    const verified = await call("POST", "/api/admin/verify-link", { body: { code } });
+    assert.equal(verified.status, 200);
+    admin = verified.body.token;
+    assert.equal((await call("GET", "/api/admin/orders", { token: admin })).status, 200);
+    assert.equal((await call("POST", "/api/admin/verify-link", { body: { code } })).status, 400);
+
+    const { deviceToken } = verified.body;
+    assert.ok((await adminLogin(deviceToken)).body.token);
+    assert.equal((await call("GET", "/api/admin/orders", { token: deviceToken })).status, 403);
+    assert.equal(
+      (await call("POST", "/api/admin/login", { body: { email: "admin@example.com", password: "wrong", deviceToken } })).status,
+      401
+    );
+    assert.equal(
+      (await call("POST", "/api/admin/login", { body: { email: "a@example.com", password: "Test1234", deviceToken } })).status,
+      401
+    );
+  });
 
   await t.test("בקשות בלי סיסמה לא מפילות את השרת", async () => {
     assert.equal((await call("POST", "/login", { body: { identifier: "a@example.com" } })).status, 400);
