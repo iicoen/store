@@ -9,6 +9,7 @@ import { Box, Button, ButtonGroup, Paper, Typography } from "@mui/material";
 import { useNavigate } from "react-router-dom";
 import apiUrl from '../config.js';
 import axios from "axios";
+import { saveSiteCode } from "../siteAccess";
 
 const AdminPanel = () => {
   const [selectedSection, setSelectedSection] = useState("products");
@@ -27,6 +28,11 @@ const AdminPanel = () => {
         await axios.get(`${apiUrl}/api/admin/verify`, {
           headers: { Authorization: `Bearer ${token}` },
         });
+        // מנהל נכנס גם לאתר סגור בלי להקליד את קוד המבקרים
+        const { data } = await axios.get(`${apiUrl}/api/admin/settings`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        saveSiteCode(data.siteCode);
         setIsAuthenticated(true);
       } catch (error) {
         console.error("Token verification failed:", error.response?.data);

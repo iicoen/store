@@ -9,7 +9,7 @@ import "../css/LoginPage.css";
 const apiUrl=process.env.REACT_APP_API_URL;
 const LoginPage = () => {
   const [isLogin, setIsLogin] = useState(true);
-  const [showAdminLogin, setShowAdminLogin] = useState(false);
+  const [showAdminLogin, setShowAdminLogin] = useState(window.location.search === "?admin");
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
   const [adminError, setAdminError] = useState("");
