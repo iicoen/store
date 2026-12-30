@@ -18,6 +18,8 @@ else if (process.env.DB_SSL === "true") ssl = { minVersion: "TLSv1.2", verifyIde
 
 // Pool: מאגר חיבורים. כל בקשה מקבלת חיבור פנוי, ולכן לקוחות לא מפריעים זה לזה.
 // כשחיבור נופל, ה-Pool פותח חדש במקומו.
+const connectionLimit = Number(process.env.DB_CONNECTION_LIMIT) || 10; // מספר החיבורים המקסימלי
+
 const db = mysql.createPool({
   host: process.env.DB_HOST,
   port: Number(process.env.DB_PORT) || 3306,
@@ -27,7 +29,12 @@ const db = mysql.createPool({
   ...(ssl ? { ssl } : {}),
   allowPublicKeyRetrieval: isLocalDatabase || isPrivateNetwork,
   waitForConnections: true,
-  connectionLimit: Number(process.env.DB_CONNECTION_LIMIT) || 10, // מספר החיבורים המקסימלי
+  connectionLimit,
+  // מסד בענן מנתק חיבור שלא היה בשימוש כמה דקות. השרת סוגר אותו קודם, אחרי 4 דקות,
+  // כדי שהבקשה הבאה לא תקבל חיבור מת. הסגירה פועלת רק כש-maxIdle קטן מ-connectionLimit
+  maxIdle: connectionLimit - 1,
+  idleTimeout: 4 * 60 * 1000,
+  connectTimeout: 30 * 1000, // מסד חינמי שנרדם צריך זמן להתעורר
   queueLimit: 0, // כמה בקשות יכולות להמתין לחיבור (0 = ללא מגבלה)
 });
 
