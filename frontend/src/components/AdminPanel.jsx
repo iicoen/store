@@ -4,6 +4,7 @@ import CustomerManagement from "./CustomerManagement";
 import OrderManagement from "./OrderManagement";
 import Reports from "./Reports";
 import CategoryManagement from "./CategoryManagement";
+import SiteSettings from "./SiteSettings";
 import { Box, Button, ButtonGroup, Paper, Typography } from "@mui/material";
 import { useNavigate } from "react-router-dom";
 import apiUrl from '../config.js';
@@ -78,6 +79,8 @@ const AdminPanel = () => {
         return <Reports />;
       case "categories":
         return <CategoryManagement />;
+      case "settings":
+        return <SiteSettings />;
       default:
         return <ProductManagement />;
     }
@@ -145,7 +148,7 @@ const AdminPanel = () => {
         <ButtonGroup
           variant="contained"
           aria-label="Admin Panel Navigation"
-          sx={{ boxShadow: "0px 2px 4px rgba(0,0,0,0.2)" }}
+          sx={{ boxShadow: "0px 2px 4px rgba(0,0,0,0.2)", flexWrap: "wrap", justifyContent: "center" }}
         >
           <Button
             color={selectedSection === "products" ? "primary" : "secondary"}
@@ -176,6 +179,12 @@ const AdminPanel = () => {
             onClick={() => setSelectedSection("categories")}
           >
             ניהול קטגוריות
+          </Button>
+          <Button
+            color={selectedSection === "settings" ? "primary" : "secondary"}
+            onClick={() => setSelectedSection("settings")}
+          >
+            הגדרות אתר
           </Button>
         </ButtonGroup>
       </Box>

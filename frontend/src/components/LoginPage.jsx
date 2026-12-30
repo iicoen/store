@@ -268,7 +268,7 @@ const RegisterForm = ({ setIsLogin }) => {
     <Box component="form" mt={2} onSubmit={handleSubmit} noValidate>
       <TextField label="שם פרטי" name="first_name" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
       <TextField label="שם משפחה" name="last_name" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
-      <TextField label="מספר זהות" name="identity_number" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
+      <TextField label="מספר זהות" name="identity_number" helperText="אתר הדגמה: אין להזין מספר אמיתי. אפשר להשתמש ב-123456782" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
       <TextField label="כתובת מגורים" name="address" variant="outlined" fullWidth margin="normal" onChange={handleChange} />
       <TextField label="טלפון" name="phone" variant="outlined" fullWidth margin="normal" onChange={handleChange} />
       <TextField label="אימייל" name="email" type="email" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
