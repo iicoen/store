@@ -43,7 +43,18 @@ const { authenticateToken } = require("./middlewares/auth");
 const { isValidIsraeliId } = require("./middlewares/isValidIsraeliId");
 const { authDebug, maskEmail, maskIdentity } = require("./utils/authDebug");
 const { normalizeEmail, sanitizeEmailInput } = require("./utils/normalizeEmail");
+const { isDemoBannerOn } = require("./utils/settings");
 const { MIN_PASSWORD_LENGTH, isNonEmptyString, isValidNewPassword, parseQuantity } = require("./utils/validation");
+
+// הגדרות שהאתר מציג לכולם, בלי כניסה
+app.get("/api/settings", async (req, res) => {
+  try {
+    res.json({ demoBanner: await isDemoBannerOn() });
+  } catch (error) {
+    console.error("Loading settings failed:", error.code);
+    res.status(500).json({ message: "שגיאה בטעינת ההגדרות" });
+  }
+});
 
 app.post("/register", async (req, res) => {
   const {

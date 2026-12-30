@@ -38,7 +38,9 @@ async function createInvoicePdf({ invoiceId, items, totalAmount }) {
 
     doc.registerFont("hebrew", fontPath);
     doc.font("hebrew").fontSize(20);
-    writeHebrew(doc, "חשבונית מס", { align: "center" });
+    writeHebrew(doc, "חשבונית הדגמה", { align: "center" });
+    doc.fontSize(12);
+    writeHebrew(doc, "אינה מסמך מס. לא בוצעה מכירה ולא בוצע חיוב", { align: "center" });
     doc.moveDown();
     doc.fontSize(12);
     writeHebrew(doc, `מספר חשבונית: ${invoiceId}`);
@@ -57,7 +59,7 @@ async function createInvoicePdf({ invoiceId, items, totalAmount }) {
 
     doc.moveDown();
     doc.fontSize(16);
-    writeHebrew(doc, `סך הכל לתשלום: ${Number(totalAmount).toFixed(2)} ש"ח`);
+    writeHebrew(doc, `סך הכל: ${Number(totalAmount).toFixed(2)} ש"ח`);
     doc.end();
   });
 }
@@ -66,15 +68,15 @@ async function sendInvoiceEmail({ invoiceId, items, totalAmount, customerEmail }
   const pdfBuffer = await createInvoicePdf({ invoiceId, items, totalAmount });
   await mailer.sendMail({
     to: customerEmail,
-    subject: `חשבונית מס #${invoiceId}`,
-    text: `מצורפת חשבונית מס מספר ${invoiceId}. סך הכל לתשלום: ${Number(totalAmount).toFixed(2)} ש"ח. תודה על הקנייה!`,
+    subject: `חשבונית הדגמה #${invoiceId}`,
+    text: `מצורפת חשבונית הדגמה מספר ${invoiceId}. סך הכל: ${Number(totalAmount).toFixed(2)} ש"ח. זהו פרויקט לימודים: לא בוצעה מכירה, לא בוצע חיוב, והמסמך אינו מסמך מס.`,
     html: `<div dir="rtl" style="font-family: Arial, sans-serif; text-align: right;">
-      <h1>חשבונית מס</h1>
+      <h1>חשבונית הדגמה</h1>
       <p>שלום,</p>
-      <p>מצורפת חשבונית מס עבור הרכישה שלך.</p>
+      <p>מצורפת חשבונית הדגמה עבור ההזמנה שלך.</p>
       <p><strong>מספר חשבונית:</strong> ${invoiceId}</p>
-      <p>סך הכל לתשלום: <strong>${Number(totalAmount).toFixed(2)} ש"ח</strong></p>
-      <p>תודה על הקנייה!</p>
+      <p>סך הכל: <strong>${Number(totalAmount).toFixed(2)} ש"ח</strong></p>
+      <p>זהו פרויקט לימודים: לא בוצעה מכירה, לא בוצע חיוב, והמסמך אינו מסמך מס.</p>
     </div>`,
     attachments: [{ filename: `invoice_${invoiceId}.pdf`, content: pdfBuffer }],
   });

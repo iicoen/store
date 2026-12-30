@@ -4,6 +4,7 @@ const router = express.Router();
 const db = require('../config/database');
 const { normalizeEmail, sanitizeEmailInput } = require('../utils/normalizeEmail');
 const { isNonEmptyString } = require('../utils/validation');
+const { setDemoBanner } = require('../utils/settings');
 const { sendAdminLink, consumeAdminLink } = require('../utils/adminLinks');
 
 const jwt = require("jsonwebtoken");
@@ -394,6 +395,20 @@ router.get('/reports', authenticateAdmin, async (req, res) => {
     res.json({ summary: summary[0], topProducts, lowStock });
   } catch (error) {
     sendDbError(res, error, "שגיאה בטעינת הדוחות");
+  }
+});
+
+// הצגה או הסתרה של השורה "אתר הדגמה"
+router.put('/settings', authenticateAdmin, async (req, res) => {
+  const demoBanner = req.body?.demoBanner;
+  if (typeof demoBanner !== "boolean") {
+    return res.status(400).json({ message: "ערך ההגדרה אינו תקין" });
+  }
+  try {
+    await setDemoBanner(demoBanner);
+    res.json({ demoBanner });
+  } catch (error) {
+    sendDbError(res, error, "שגיאה בשמירת ההגדרות");
   }
 });
 

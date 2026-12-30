@@ -21,7 +21,7 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
   const [[{ name }]] = await db.promise().query("SELECT DATABASE() AS name");
   assert.equal(name, testDb);
 
-  for (const table of ["cartitems", "invoiceitems", "invoices", "passwordresets", "users", "customers", "products", "categories"]) {
+  for (const table of ["cartitems", "invoiceitems", "invoices", "passwordresets", "users", "customers", "products", "categories", "settings"]) {
     await db.promise().query(`DELETE FROM ${table}`);
   }
   const server = app.listen(0);
@@ -269,6 +269,27 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     const last = /reset-password\/([0-9a-f]{64})/.exec(mails.at(-1).html)[1];
     assert.equal(await reset(last), 200);
     assert.equal(await reset(last), 400);
+  });
+
+  await t.test("שורת אתר הדגמה: מוצגת כברירת מחדל, ורק מנהל משנה אותה", async () => {
+    const shown = async () => (await call("GET", "/api/settings")).body.demoBanner;
+    const change = async (token, demoBanner) => (await call("PUT", "/api/admin/settings", { token, body: { demoBanner } })).status;
+
+    assert.equal(await shown(), true);
+    assert.equal(await change(undefined, false), 403);
+    assert.equal(await change(a, false), 403);
+    assert.equal(await change(admin, "off"), 400);
+    assert.equal(await shown(), true);
+    assert.equal(await change(admin, false), 200);
+    assert.equal(await shown(), false);
+    assert.equal(await change(admin, true), 200);
+    assert.equal(await shown(), true);
+
+    // מסד שהוקם לפני שנוספה הטבלה
+    await db.promise().query("DROP TABLE settings");
+    assert.equal(await shown(), true);
+    assert.equal(await change(admin, false), 200);
+    assert.equal(await shown(), false);
   });
 
   await t.test("תוקף כרטיס", async () => {
