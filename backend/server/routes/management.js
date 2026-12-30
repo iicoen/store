@@ -177,12 +177,19 @@ router.put('/customers/:id', authenticateAdmin, async (req, res) => {
   const { error: inputError, values } = parseCustomer(req.body);
   if (inputError) return res.status(400).json({ message: inputError });
   try {
-    await db.promise().query(
-      `UPDATE customers 
-      SET first_name = ?, last_name = ?, identity_number = ?, address = ?, phone = ?, email = ?, shipping_address = ? 
-      WHERE customer_id = ?`,
-      [...values, customerId]
-    );
+    // מעדכנים גם את תעודת הזהות בטבלת המשתמשים, כי לא כל מסד בענן תומך בטריגר
+    await db.withTransaction(async (connection) => {
+      await connection.query(
+        `UPDATE customers 
+        SET first_name = ?, last_name = ?, identity_number = ?, address = ?, phone = ?, email = ?, shipping_address = ? 
+        WHERE customer_id = ?`,
+        [...values, customerId]
+      );
+      await connection.query(
+        'UPDATE users SET identity_number = (SELECT identity_number FROM customers WHERE customer_id = ?) WHERE customer_id = ?',
+        [customerId, customerId]
+      );
+    });
     res.json({ message: 'Customer updated successfully' });
   } catch (error) {
     sendDbError(res, error, "שגיאה בעדכון הלקוח");

@@ -214,6 +214,16 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     assert.equal((await call("DELETE", `/api/admin/customers/${customer.customer_id}`, { token: admin })).status, 409);
   });
 
+  await t.test("שינוי תעודת זהות של לקוח מתעדכן גם בטבלת המשתמשים", async () => {
+    const [[customer]] = await db.promise().query("SELECT * FROM customers WHERE email = 'b@example.com'");
+    const updated = await call("PUT", `/api/admin/customers/${customer.customer_id}`, { token: admin, body: { ...customer, identity_number: "444444442" } });
+    assert.equal(updated.status, 200);
+    const [[user]] = await db.promise().query("SELECT identity_number FROM users WHERE customer_id = ?", [customer.customer_id]);
+    assert.equal(String(user.identity_number), "444444442");
+    assert.ok(await login("444444442"));
+    await call("PUT", `/api/admin/customers/${customer.customer_id}`, { token: admin, body: customer });
+  });
+
   await t.test("לקוח שהמנהל הוסיף יכול לקבוע סיסמה בקישור האיפוס", async () => {
     const customer = { first_name: "חדש", last_name: "לקוח", email: "new@example.com", identity_number: "" };
     assert.equal((await call("POST", "/api/admin/customers", { token: admin, body: customer })).status, 201);
