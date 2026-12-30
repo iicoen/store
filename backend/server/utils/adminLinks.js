@@ -25,6 +25,7 @@ async function sendAdminLink(admin) {
     await mailer.sendMail({
       to: admin.email,
       subject: "אישור כניסת מנהל",
+      text: `לאישור כניסת מנהל פתח את הקישור: ${url}\nהקישור תקף ל-15 דקות ולשימוש אחד. אם לא ביקשת להיכנס, אל תפתח אותו ואפס את הסיסמה שלך.`,
       html: `<div dir="rtl" style="font-family: Arial, sans-serif; text-align: right;">
         <h2>אישור כניסת מנהל</h2>
         <p>התקבלה בקשה להיכנס לממשק הניהול של החנות.</p>

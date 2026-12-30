@@ -2,12 +2,12 @@ const express = require("express");
 const router = express.Router();
 const fs = require("fs");
 const path = require("path");
-const nodemailer = require("nodemailer");
 const PDFDocument = require("pdfkit");
 const moment = require("moment");
 const { authenticateToken } = require("../middlewares/auth");
 const { isValidIsraeliId } = require("../middlewares/isValidIsraeliId");
 const { writeHebrew } = require("../utils/hebrewPdf");
+const mailer = require("../utils/mailer");
 const db = require("../config/database");
 
 function resolveInvoiceFontPath() {
@@ -63,22 +63,11 @@ async function createInvoicePdf({ invoiceId, items, totalAmount }) {
 }
 
 async function sendInvoiceEmail({ invoiceId, items, totalAmount, customerEmail }) {
-  if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
-    const error = new Error("Email is not configured");
-    error.code = "EMAIL_NOT_CONFIGURED";
-    throw error;
-  }
-
   const pdfBuffer = await createInvoicePdf({ invoiceId, items, totalAmount });
-  const transporter = nodemailer.createTransport({
-    service: "gmail",
-    auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
-  });
-
-  await transporter.sendMail({
-    from: process.env.EMAIL_USER,
+  await mailer.sendMail({
     to: customerEmail,
     subject: `חשבונית מס #${invoiceId}`,
+    text: `מצורפת חשבונית מס מספר ${invoiceId}. סך הכל לתשלום: ${Number(totalAmount).toFixed(2)} ש"ח. תודה על הקנייה!`,
     html: `<div dir="rtl" style="font-family: Arial, sans-serif; text-align: right;">
       <h1>חשבונית מס</h1>
       <p>שלום,</p>

@@ -20,7 +20,10 @@ router.post("/:token", async (req, res) => {
 
   try {
     const resetEntry = await db.promise().query(
-      "SELECT * FROM passwordresets WHERE token = ? AND created_at >= (NOW() - INTERVAL 60 MINUTE)",
+      // קישור חדש יותר לאותו מייל מבטל את הקודמים
+      `SELECT * FROM passwordresets p
+       WHERE p.token = ? AND p.created_at >= (NOW() - INTERVAL 60 MINUTE)
+         AND NOT EXISTS (SELECT 1 FROM passwordresets newer WHERE newer.email = p.email AND newer.id > p.id)`,
       [token]
     );
     authDebug("reset:token-lookup", { rows: resetEntry[0].length });

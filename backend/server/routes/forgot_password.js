@@ -1,9 +1,9 @@
 const express = require("express");
-const nodemailer = require("nodemailer");
 const crypto = require("crypto");
 const db = require("../config/database");
 const { authDebug, maskEmail } = require("../utils/authDebug");
 const { sanitizeEmailInput } = require("../utils/normalizeEmail");
+const mailer = require("../utils/mailer");
 
 const router = express.Router();
 
@@ -49,7 +49,11 @@ router.post("/", async (req, res) => {
     }
 
     const name = `${rows[0].first_name} ${rows[0].last_name}`;
-    await db.promise().query("DELETE FROM passwordresets WHERE LOWER(email) = ?", [email]);
+    // בקשות מהשעה האחרונה נשארות, כדי לספור אותן. רק הקישור האחרון תקף (resetPassword.js)
+    await db.promise().query(
+      "DELETE FROM passwordresets WHERE LOWER(email) = ? AND created_at < (NOW() - INTERVAL 1 HOUR)",
+      [email]
+    );
     token = crypto.randomBytes(32).toString("hex");
     const resetLink = `${process.env.FRONTEND_URL || "http://localhost:3000"}/reset-password/${token}`;
     const [insertResult] = await db.promise().query(
@@ -58,15 +62,10 @@ router.post("/", async (req, res) => {
     );
     authDebug("forgot:token-insert", { affectedRows: insertResult.affectedRows, insertId: insertResult.insertId });
 
-    const transporter = nodemailer.createTransport({
-      service: "gmail",
-      auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
-    });
-
-    await transporter.sendMail({
-      from: process.env.EMAIL_USER,
+    await mailer.sendMail({
       to: email,
       subject: "Password Reset",
+      text: `לאיפוס הסיסמה פתח את הקישור: ${resetLink}\nהקישור תקף ל-60 דקות. אם לא ביקשת לאפס את הסיסמה, התעלם ממייל זה.`,
       html: `<div style="font-family: Arial, sans-serif; direction: rtl; text-align: right; background-color: #f9f9f9; padding: 20px; border: 1px solid #ddd; border-radius: 5px;">
         <h2 style="color: #333;">איפוס סיסמה</h2>
         <p style="font-size: 16px; color: #555;">שלום ${escapeHtml(name)},</p>

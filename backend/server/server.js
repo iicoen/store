@@ -1,6 +1,5 @@
 const express = require("express");
 const app = express();
-const port = process.env.PORT || 3001;
 const cors = require("cors");
 const { createAuthLimiter } = require("./middlewares/rateLimit");
 
@@ -8,6 +7,7 @@ const { createAuthLimiter } = require("./middlewares/rateLimit");
 
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, "process.env") });
+const port = process.env.PORT || 3001; // אחרי טעינת הקובץ, כדי ש-PORT שכתוב בו ישפיע
 
 const jwt = require("jsonwebtoken");
 const SECRET_KEY = process.env.SECRET_KEY;

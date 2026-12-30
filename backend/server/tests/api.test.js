@@ -13,6 +13,8 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
   process.env.AUTH_RATE_LIMIT = "1000";
   process.env.EMAIL_USER = "";
   process.env.EMAIL_PASS = "";
+  process.env.MAIL_URL = "";
+  process.env.MAIL_KEY = "";
 
   const db = require("../config/database");
   const app = require("../server");
@@ -139,6 +141,11 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     const order = await call("POST", "/api/checkout", { token: a });
     assert.equal(order.body.success, true);
     invoiceId = order.body.invoiceId;
+    assert.equal(order.body.emailSent, true);
+    const invoiceMail = mails.at(-1);
+    assert.equal(invoiceMail.to, "a@example.com");
+    assert.equal(invoiceMail.attachments[0].filename, `invoice_${invoiceId}.pdf`);
+    assert.equal(invoiceMail.attachments[0].content.subarray(0, 5).toString(), "%PDF-");
     const { invoices } = (await call("GET", "/api/invoices", { token: a })).body;
     assert.equal(invoices[0].total_amount, "59.70");
     assert.equal(await stockOf(productId), 47);
@@ -214,6 +221,44 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     assert.equal((await call("POST", "/api/reset-password/tok", { body: { password: "Test1234" } })).status, 200);
     assert.equal((await call("POST", "/api/reset-password/tok", { body: { password: "Test1234" } })).status, 400);
     assert.ok(await login("new@example.com"));
+  });
+
+  await t.test("איפוס סיסמה: הקישור מהמייל עובד", async () => {
+    assert.equal((await call("POST", "/api/forgot-password", { body: { email: "b@example.com" } })).status, 200);
+    const mail = mails.at(-1);
+    assert.equal(mail.to, "b@example.com");
+    const token = /reset-password\/([0-9a-f]{64})/.exec(mail.html)[1];
+    assert.match(mail.text, new RegExp(token));
+    assert.equal((await call("POST", `/api/reset-password/${token}`, { body: { password: "New12345" } })).status, 200);
+    assert.equal((await call("POST", "/login", { body: { identifier: "b@example.com", password: "New12345" } })).status, 200);
+  });
+
+  await t.test("איפוס סיסמה: עד 5 בקשות בשעה, ורק הקישור האחרון תקף", async () => {
+    const email = "a@example.com";
+    const sentBefore = mails.length;
+    const request = async () => assert.equal((await call("POST", "/api/forgot-password", { body: { email } })).status, 200);
+    const age = (minutes) =>
+      db.promise().query("UPDATE passwordresets SET created_at = created_at - INTERVAL ? MINUTE WHERE email = ?", [minutes, email]);
+
+    await request();
+    await request(); // באותה דקה לא נשלח שוב
+    assert.equal(mails.length, sentBefore + 1);
+    for (let i = 0; i < 5; i++) {
+      await age(2);
+      await request();
+    }
+    assert.equal(mails.length, sentBefore + 5);
+
+    const tokens = mails.slice(sentBefore).map((mail) => /reset-password\/([0-9a-f]{64})/.exec(mail.html)[1]);
+    const reset = async (token) => (await call("POST", `/api/reset-password/${token}`, { body: { password: "Test1234" } })).status;
+    assert.equal(await reset(tokens[3]), 400);
+    await age(60); // אחרי שעה הקישור פג, ואפשר לבקש שוב
+    assert.equal(await reset(tokens[4]), 400);
+    await request();
+    assert.equal(mails.length, sentBefore + 6);
+    const last = /reset-password\/([0-9a-f]{64})/.exec(mails.at(-1).html)[1];
+    assert.equal(await reset(last), 200);
+    assert.equal(await reset(last), 400);
   });
 
   await t.test("תוקף כרטיס", async () => {

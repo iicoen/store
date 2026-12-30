@@ -17,7 +17,7 @@ Payment is a demo: no charge is made and card details are not stored. Card detai
 
 ## Tech stack
 
-- Frontend: React, React Router, Axios, Material UI, Chakra UI
+- Frontend: React, React Router, Axios, Material UI
 - Backend: Node.js, Express, JWT, bcrypt, Nodemailer, PDFKit
 - Database: MySQL
 
@@ -75,9 +75,13 @@ Backend (`backend/server/process.env`):
 - `DB_PASSWORD`
 - `DB_NAME`
 - `DB_CONNECTION_LIMIT` — maximum simultaneous database connections (default 10).
+- `DB_PORT` — optional database port (default 3306).
+- `DB_SSL` — set to `true` for an encrypted, verified connection to a cloud database. `DB_SSL_CA` optionally holds the provider's CA certificate.
+- `DB_PRIVATE_NETWORK` — set to `true` only when the backend and database share an encrypted private network in the cloud.
 - `SECRET_KEY`
 - `EMAIL_USER`
 - `EMAIL_PASS`
+- `MAIL_URL`, `MAIL_KEY` — optional. When both are set, email is sent over HTTPS through the Google Apps Script in `backend/mail-script`, for hosts that block SMTP. Otherwise Gmail SMTP is used.
 - `ADMIN_EMAIL` — email of the single admin user. Register in the store with this email first, then use the same email and password in the admin login. On a new browser, a confirmation link is sent to this address; open it in that browser. The browser is then trusted for 30 days. This requires working `EMAIL_USER`, `EMAIL_PASS`, and `FRONTEND_URL` values.
 - `FRONTEND_URL` — public frontend URL used in password-reset emails.
 - `CORS_ORIGIN` — allowed frontend origin, or a comma-separated list of origins.
@@ -101,7 +105,7 @@ Checkout reads cart items and prices from the database, saves the invoice and it
 
 Optional demo categories and products are in `database/seed.sql`. It contains no customers, users, passwords, or orders and is safe to run more than once.
 
-Password reset links expire after 60 minutes. Requesting a new link invalidates previous reset links for the same email.
+Password reset links expire after 60 minutes. Requesting a new link invalidates previous reset links for the same email. Each email can request one link per minute and up to five per hour.
 
 ## Tests
 
