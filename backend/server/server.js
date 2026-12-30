@@ -2,6 +2,7 @@ const express = require("express");
 const app = express();
 const cors = require("cors");
 const { createAuthLimiter } = require("./middlewares/rateLimit");
+const { requireSiteCode } = require("./middlewares/siteAccess");
 
 // לצורך פונקצית אימות
 
@@ -22,6 +23,7 @@ app.use(express.json());
 // בענן השרת יושב מאחורי proxy, וצריך להגדיר TRUST_PROXY=1 כדי לזהות את כתובת הלקוח
 if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY));
 
+app.use(requireSiteCode);
 app.use(["/login", "/api/admin/login", "/api/admin/verify-link"], createAuthLimiter());
 app.use("/register", createAuthLimiter());
 app.use(["/api/forgot-password", "/api/reset-password"], createAuthLimiter());
@@ -43,18 +45,22 @@ const { authenticateToken } = require("./middlewares/auth");
 const { isValidIsraeliId } = require("./middlewares/isValidIsraeliId");
 const { authDebug, maskEmail, maskIdentity } = require("./utils/authDebug");
 const { normalizeEmail, sanitizeEmailInput } = require("./utils/normalizeEmail");
-const { isDemoBannerOn } = require("./utils/settings");
+const { getSettings } = require("./utils/settings");
 const { MIN_PASSWORD_LENGTH, isNonEmptyString, isValidNewPassword, parseQuantity } = require("./utils/validation");
 
 // הגדרות שהאתר מציג לכולם, בלי כניסה
 app.get("/api/settings", async (req, res) => {
   try {
-    res.json({ demoBanner: await isDemoBannerOn() });
+    const { demoBanner } = await getSettings(); // קוד הכניסה לא נשלח למבקרים
+    res.json({ demoBanner });
   } catch (error) {
     console.error("Loading settings failed:", error.code);
     res.status(500).json({ message: "שגיאה בטעינת ההגדרות" });
   }
 });
+
+// האתר בודק כאן אם הקוד נכון. כשהאתר סגור והקוד שגוי, הבקשה נעצרת ב-requireSiteCode
+app.get("/api/site-access", (req, res) => res.json({ open: true }));
 
 app.post("/register", async (req, res) => {
   const {

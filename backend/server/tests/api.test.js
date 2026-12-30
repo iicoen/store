@@ -292,6 +292,33 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     assert.equal(await shown(), false);
   });
 
+  await t.test("אתר סגור: רק עם קוד כניסה, וניהול פתוח תמיד", async () => {
+    const save = async (token, body) => (await call("PUT", "/api/admin/settings", { token, body })).status;
+    const visit = async (path, siteCode) =>
+      (await fetch(base + path, { headers: siteCode ? { "X-Site-Code": siteCode } : {} })).status;
+
+    assert.equal(await visit("/api/site-access"), 200);
+    assert.equal(await save(admin, { siteLocked: true }), 400); // בלי קוד אי אפשר לסגור
+    assert.equal(await save(admin, { siteLocked: true, siteCode: "קוד-בעברית" }), 400);
+    assert.equal(await save(a, { siteLocked: true, siteCode: "guest-2026" }), 403);
+    assert.equal(await save(admin, { siteLocked: true, siteCode: "guest-2026" }), 200);
+
+    assert.equal(await visit("/api/products"), 423);
+    assert.equal(await visit("/api/products", "wrong-code"), 423);
+    assert.equal(await visit("/api/products", "guest-2026"), 200);
+    assert.equal((await register("c@example.com", "123456782")).status, 423);
+    assert.equal((await call("POST", "/login", { body: { identifier: "a@example.com", password: "Test1234" } })).status, 423);
+
+    // הקוד הפשוט לא נותן גישה לניהול, והמנהל לא צריך אותו
+    assert.equal(await visit("/api/admin/settings", "guest-2026"), 403);
+    assert.equal((await call("GET", "/api/admin/settings", { token: admin })).body.siteCode, "guest-2026");
+    assert.deepEqual((await call("GET", "/api/settings")).body, { demoBanner: false });
+
+    assert.equal(await save(admin, { siteLocked: false }), 200);
+    assert.equal(await visit("/api/products"), 200);
+    assert.equal((await call("GET", "/api/admin/settings", { token: admin })).body.siteCode, "guest-2026");
+  });
+
   await t.test("תוקף כרטיס", async () => {
     const pay = (expiryDate) =>
       call("POST", "/api/validatePayment", { token: a, body: { creditCardNumber: "1234123412341234", cardOwnerId: "111111118", expiryDate } });

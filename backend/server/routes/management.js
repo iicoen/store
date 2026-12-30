@@ -4,7 +4,7 @@ const router = express.Router();
 const db = require('../config/database');
 const { normalizeEmail, sanitizeEmailInput } = require('../utils/normalizeEmail');
 const { isNonEmptyString } = require('../utils/validation');
-const { setDemoBanner } = require('../utils/settings');
+const { getSettings, saveSettings } = require('../utils/settings');
 const { sendAdminLink, consumeAdminLink } = require('../utils/adminLinks');
 
 const jwt = require("jsonwebtoken");
@@ -398,15 +398,28 @@ router.get('/reports', authenticateAdmin, async (req, res) => {
   }
 });
 
-// הצגה או הסתרה של השורה "אתר הדגמה"
-router.put('/settings', authenticateAdmin, async (req, res) => {
-  const demoBanner = req.body?.demoBanner;
-  if (typeof demoBanner !== "boolean") {
-    return res.status(400).json({ message: "ערך ההגדרה אינו תקין" });
-  }
+router.get('/settings', authenticateAdmin, async (req, res) => {
   try {
-    await setDemoBanner(demoBanner);
-    res.json({ demoBanner });
+    res.json(await getSettings());
+  } catch (error) {
+    sendDbError(res, error, "שגיאה בטעינת ההגדרות");
+  }
+});
+
+// השורה "אתר הדגמה", סגירת האתר וקוד הכניסה. מעדכנים רק מה שנשלח
+router.put('/settings', authenticateAdmin, async (req, res) => {
+  try {
+    const { demoBanner, siteLocked, siteCode } = { ...(await getSettings()), ...req.body };
+    if (typeof demoBanner !== "boolean" || typeof siteLocked !== "boolean") {
+      return res.status(400).json({ message: "ערך ההגדרה אינו תקין" });
+    }
+    // הקוד נשלח בכותרת של הבקשה, ולכן מותרים בו רק תווים באנגלית
+    const isValidCode = typeof siteCode === "string" && /^[A-Za-z0-9-]{6,50}$/.test(siteCode);
+    if (!isValidCode && (siteLocked || siteCode !== "")) {
+      return res.status(400).json({ message: "קוד הכניסה חייב להכיל לפחות 6 תווים: אותיות באנגלית, ספרות או מקף" });
+    }
+    await saveSettings({ demoBanner, siteLocked, siteCode });
+    res.json({ demoBanner, siteLocked, siteCode });
   } catch (error) {
     sendDbError(res, error, "שגיאה בשמירת ההגדרות");
   }
